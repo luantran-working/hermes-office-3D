@@ -7,7 +7,6 @@ import {
   AgentNode,
   CameraPreset,
   LabSnapshot,
-  RevenueMetrics,
   ThemeMode,
 } from '../../types/hermes';
 import { computeAgentPositions, DeskPlacement, GATEWAY_CORE_POS } from '../../utils/labLayout';
@@ -18,11 +17,10 @@ import { DataFlowBeams } from './DataFlowBeams';
 
 interface LabSceneProps {
   snapshot: LabSnapshot;
-  revenue: RevenueMetrics;
   theme: ThemeMode;
   selectedAgentId: string | null;
   onSelectAgent: (id: string | null) => void;
-  onFocusRevenue: () => void;
+  onFocusTelemetry: () => void;
   showAllBubbles: boolean;
   showDrone: boolean;
   autoRotate: boolean;
@@ -54,7 +52,7 @@ function CameraRig({
     } else if (preset === 'core') {
       desiredPos.current.set(0, 3.8, -0.3);
       desiredTarget.current.set(GATEWAY_CORE_POS[0], 1.4, GATEWAY_CORE_POS[2]);
-    } else if (preset === 'revenue') {
+    } else if (preset === 'telemetry') {
       desiredPos.current.set(4.8, 2.55, -1.6);
       desiredTarget.current.set(5.15, 2.05, -6.95);
     } else if (preset === 'focus' && selectedPlacement) {
@@ -100,11 +98,10 @@ function CameraRig({
 
 export function LabScene({
   snapshot,
-  revenue,
   theme,
   selectedAgentId,
   onSelectAgent,
-  onFocusRevenue,
+  onFocusTelemetry,
   showAllBubbles,
   showDrone,
   autoRotate,
@@ -182,10 +179,10 @@ export function LabScene({
         gateway={snapshot.gateway}
         activeCount={activeCount}
         agents={snapshot.agents}
-        revenue={revenue}
+        stats={snapshot.stats}
         theme={theme}
         showDrone={showDrone}
-        onFocusRevenue={onFocusRevenue}
+        onFocusTelemetry={onFocusTelemetry}
       />
 
       {snapshot.agents.map((agent) => {

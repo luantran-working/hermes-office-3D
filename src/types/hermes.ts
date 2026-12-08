@@ -79,6 +79,26 @@ export interface DelegationInfo {
   summary: string;
 }
 
+export interface ModelUsageStat {
+  model: string;
+  sessions: number;
+  total_tokens: number;
+  tool_calls: number;
+}
+
+export interface SystemStats {
+  total_sessions: number;
+  total_messages: number;
+  total_tool_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cache_read_tokens: number;
+  total_api_calls: number;
+  today_tokens: number;
+  today_tool_calls: number;
+  model_breakdown: ModelUsageStat[];
+}
+
 export interface LabSnapshot {
   hermes_home: string;
   hermes_found: boolean;
@@ -88,23 +108,9 @@ export interface LabSnapshot {
   processes: ProcessInfo[];
   delegations: DelegationInfo[];
   events: LiveLogEvent[];
+  stats: SystemStats;
   collected_at: number;
 }
 
-export type CameraPreset = 'overview' | 'top' | 'core' | 'revenue' | 'focus';
+export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'focus';
 export type ThemeMode = 'dark' | 'light';
-
-export interface RevenueMetrics {
-  todayRevenueVnd: number;
-  ordersCompleted: number;
-  conversionRate: number;
-  avgTicketVnd: number;
-  hourlySeries: number[];
-  recentSales: {
-    id: string;
-    item: string;
-    amountVnd: number;
-    agentName: string;
-    time: string;
-  }[];
-}

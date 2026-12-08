@@ -313,6 +313,31 @@ export function buildDemoSnapshot(tick: number): LabSnapshot {
         summary: thoughtsC[phase],
       },
     ],
+    stats: {
+      total_sessions: 24,
+      total_messages: 1420 + tick * 4,
+      total_tool_calls: 690 + tick * 2,
+      total_input_tokens: 1845000 + tick * 2400,
+      total_output_tokens: 248000 + tick * 420,
+      total_cache_read_tokens: 1410000 + tick * 1900,
+      total_api_calls: 318 + tick,
+      today_tokens: 846000 + tick * 2820,
+      today_tool_calls: 318 + tick * 2,
+      model_breakdown: [
+        {
+          model: 'deepseek-v4.1-flash',
+          sessions: 19,
+          total_tokens: 1920000 + tick * 2820,
+          tool_calls: 642 + tick * 2,
+        },
+        {
+          model: 'claude-sonnet-4',
+          sessions: 5,
+          total_tokens: 173000,
+          tool_calls: 48,
+        },
+      ],
+    },
     collected_at: now,
   };
 }

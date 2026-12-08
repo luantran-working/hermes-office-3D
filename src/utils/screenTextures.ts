@@ -1,4 +1,4 @@
-import { AgentNode, RevenueMetrics } from '../types/hermes';
+import { AgentNode, SystemStats } from '../types/hermes';
 
 const CODE_SNIPPETS = [
   'export async function dispatchAgentTurn(sessionId: string) {',
@@ -257,16 +257,21 @@ export function drawAgentSecondaryScreen(
   }
 }
 
-export function drawRevenueBoard(
+function fmtTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+export function drawTelemetryBoard(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  revenue: RevenueMetrics,
+  stats: SystemStats,
   agents: AgentNode[],
   tick: number,
   theme: 'dark' | 'light'
 ) {
-  // Deep OLED board background (kept dark-contrast even in day mode like a real LED wallboard)
   ctx.fillStyle = theme === 'dark' ? '#050a18' : '#0b1326';
   ctx.fillRect(0, 0, w, h);
 
@@ -293,109 +298,131 @@ export function drawRevenueBoard(
   ctx.fillRect(0, 56, w, 2);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 22px "Onest Variable", sans-serif';
-  ctx.fillText('HERMES LABS // DOANH SỐ & VẬN HÀNH REALTIME', 24, 36);
+  ctx.font = '700 21px "Onest Variable", sans-serif';
+  ctx.fillText('HERMES LABS // TOKEN & AGENT TELEMETRY (LIVE DB)', 24, 36);
 
   // Live indicator
   const pulse = tick % 2 === 0;
-  ctx.fillStyle = pulse ? '#10b981' : '#34d399';
+  ctx.fillStyle = pulse ? '#38bdf8' : '#0ea5e9';
   ctx.beginPath();
-  ctx.arc(w - 110, 29, 6, 0, Math.PI * 2);
+  ctx.arc(w - 114, 29, 6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#34d399';
-  ctx.font = '700 14px "Geist Mono Variable", monospace';
-  ctx.fillText('LIVE SYNC', w - 96, 34);
+  ctx.fillStyle = '#7dd3fc';
+  ctx.font = '700 13px "Geist Mono Variable", monospace';
+  ctx.fillText('REALTIME', w - 100, 34);
 
-  // Big Revenue KPI Card (Left)
+  const totalTokens = stats.total_input_tokens + stats.total_output_tokens;
+  const cacheRate =
+    stats.total_input_tokens > 0
+      ? Math.min(100, (stats.total_cache_read_tokens / stats.total_input_tokens) * 100)
+      : 0;
+
+  // Big Token KPI Card (Left Top)
   ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.fillRect(24, 78, 390, 145);
-  ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+  ctx.fillRect(24, 78, 410, 145);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(24, 78, 390, 145);
+  ctx.strokeRect(24, 78, 410, 145);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 13px "Onest Variable", sans-serif';
-  ctx.fillText('DOANH THU HÔM NAY (MÔ PHỎNG REALTIME)', 42, 106);
+  ctx.fillText('TỔNG TOKENS TOÀN HỆ THỐNG (IN + OUT)', 42, 106);
 
-  ctx.fillStyle = '#34d399';
-  ctx.font = '800 38px "Geist Mono Variable", monospace';
-  ctx.fillText(`${revenue.todayRevenueVnd.toLocaleString('vi-VN')} ₫`, 42, 156);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '800 36px "Geist Mono Variable", monospace';
+  ctx.fillText(`${totalTokens.toLocaleString('en-US')}`, 42, 152);
 
   ctx.fillStyle = '#e2e8f0';
-  ctx.font = '600 14px "Onest Variable", sans-serif';
+  ctx.font = '600 13px "Geist Mono Variable", monospace';
   ctx.fillText(
-    `Đơn hoàn tất: ${revenue.ordersCompleted}   ·   Tỷ lệ chốt: ${revenue.conversionRate.toFixed(1)}%   ·   +24.8%`,
+    `24h: ${fmtTokens(stats.today_tokens)}  ·  Cache: ${cacheRate.toFixed(1)}%  ·  Tools: ${stats.total_tool_calls.toLocaleString('en-US')}`,
     42,
-    198
+    194
   );
 
-  // Hourly Growth Chart (Right Top)
+  // Token per Active Agent Chart (Right Top)
   ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.fillRect(434, 78, w - 458, 145);
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-  ctx.strokeRect(434, 78, w - 458, 145);
-
-  ctx.fillStyle = '#7dd3fc';
-  ctx.font = '600 13px "Onest Variable", sans-serif';
-  ctx.fillText('TĂNG TRƯỞNG THEO GIỜ & LƯU LƯỢNG AGENT', 452, 104);
-
-  const series = revenue.hourlySeries;
-  const maxVal = Math.max(...series, 1);
-  const chartX = 454;
-  const chartY = 205;
-  const barGap = 10;
-  const barW = Math.floor((w - 498 - barGap * (series.length - 1)) / series.length);
-
-  series.forEach((v, idx) => {
-    const bh = Math.max(10, (v / maxVal) * 82);
-    const bx = chartX + idx * (barW + barGap);
-    ctx.fillStyle = idx === series.length - 1 ? '#34d399' : '#38bdf8';
-    ctx.fillRect(bx, chartY - bh, barW, bh);
-  });
-
-  // Recent Live Transactions (Bottom Left)
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.fillRect(24, 242, 500, h - 264);
-  ctx.strokeStyle = 'rgba(129, 140, 248, 0.35)';
-  ctx.strokeRect(24, 242, 500, h - 264);
+  ctx.fillRect(452, 78, w - 476, 145);
+  ctx.strokeStyle = 'rgba(129, 140, 248, 0.4)';
+  ctx.strokeRect(452, 78, w - 476, 145);
 
   ctx.fillStyle = '#a5b4fc';
-  ctx.font = '700 13px "Onest Variable", sans-serif';
-  ctx.fillText('GIAO DỊCH / TASK VỪA GHI NHẬN', 42, 268);
+  ctx.font = '600 13px "Onest Variable", sans-serif';
+  ctx.fillText('PHÂN BỔ TOKEN THEO PHIÊN AGENT GẦN NHẤT', 470, 104);
 
-  revenue.recentSales.slice(0, 4).forEach((sale, idx) => {
-    const sy = 298 + idx * 38;
-    ctx.fillStyle = idx === 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(30, 41, 59, 0.5)';
-    ctx.fillRect(38, sy - 18, 472, 30);
+  const topAgents = agents.slice(0, 8);
+  const maxAgTok = Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1);
+  const chartX = 470;
+  const chartY = 200;
+  const barGap = 12;
+  const count = Math.max(topAgents.length, 1);
+  const barW = Math.floor((w - 510 - barGap * (count - 1)) / count);
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '600 13px "Onest Variable", sans-serif';
-    ctx.fillText(`${sale.id} · ${sale.item}`.slice(0, 32), 48, sy);
+  topAgents.forEach((ag, idx) => {
+    const tok = ag.input_tokens + ag.output_tokens;
+    const bh = Math.max(10, (tok / maxAgTok) * 76);
+    const bx = chartX + idx * (barW + barGap);
+    ctx.fillStyle = ag.has_active_lease ? '#10b981' : '#38bdf8';
+    ctx.fillRect(bx, chartY - bh, barW, bh);
 
-    ctx.fillStyle = '#34d399';
-    ctx.font = '700 13px "Geist Mono Variable", monospace';
-    ctx.fillText(`+${sale.amountVnd.toLocaleString('vi-VN')}₫`, 372, sy);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px "Geist Mono Variable", monospace';
+    ctx.fillText(fmtTokens(tok), bx, chartY - bh - 4);
   });
 
-  // Active Agents Leaderboard (Bottom Right)
+  // Model Breakdown (Bottom Left)
   ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.fillRect(542, 242, w - 566, h - 264);
+  ctx.fillRect(24, 242, 470, h - 264);
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)';
+  ctx.strokeRect(24, 242, 470, h - 264);
+
+  ctx.fillStyle = '#34d399';
+  ctx.font = '700 13px "Onest Variable", sans-serif';
+  ctx.fillText(
+    `MODEL USAGE (${stats.total_sessions} SESSIONS · ${stats.total_messages.toLocaleString('en-US')} MSGS)`,
+    42,
+    268
+  );
+
+  stats.model_breakdown.slice(0, 4).forEach((m, idx) => {
+    const sy = 298 + idx * 38;
+    ctx.fillStyle = idx === 0 ? 'rgba(56, 189, 248, 0.14)' : 'rgba(30, 41, 59, 0.5)';
+    ctx.fillRect(38, sy - 18, 442, 30);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '600 13px "Geist Mono Variable", monospace';
+    ctx.fillText(m.model.slice(0, 26), 48, sy);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText(`${fmtTokens(m.total_tokens)} tok · ${m.tool_calls} tools`, 305, sy);
+  });
+
+  // Top Active Agents Leaderboard (Bottom Right)
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(512, 242, w - 536, h - 264);
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
-  ctx.strokeRect(542, 242, w - 566, h - 264);
+  ctx.strokeRect(512, 242, w - 536, h - 264);
 
   ctx.fillStyle = '#fbbf24';
   ctx.font = '700 13px "Onest Variable", sans-serif';
-  ctx.fillText('HIỆU SUẤT NHÂN VIÊN AGENT', 560, 268);
+  ctx.fillText('TOP AGENT HOẠT ĐỘNG & TOOL CALLS', 530, 268);
 
-  agents.slice(0, 4).forEach((ag, idx) => {
+  const sortedByTok = [...agents].sort(
+    (a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens)
+  );
+  sortedByTok.slice(0, 4).forEach((ag, idx) => {
     const ay = 298 + idx * 38;
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = ag.has_active_lease ? '#34d399' : '#e2e8f0';
     ctx.font = '600 13px "Onest Variable", sans-serif';
-    ctx.fillText(`${idx + 1}. ${ag.name}`.slice(0, 22), 560, ay);
+    ctx.fillText(`${idx + 1}. ${ag.name}`.slice(0, 22), 530, ay);
 
-    ctx.fillStyle = ag.has_active_lease ? '#38bdf8' : '#94a3b8';
+    ctx.fillStyle = '#fbbf24';
     ctx.font = '600 12px "Geist Mono Variable", monospace';
-    ctx.fillText(`${ag.tool_call_count} tools`, w - 120, ay);
+    ctx.fillText(
+      `${fmtTokens(ag.input_tokens + ag.output_tokens)} · ${ag.tool_call_count}t`,
+      w - 175,
+      ay
+    );
   });
 }
 

@@ -94,6 +94,28 @@ pub struct DelegationInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelUsageStat {
+    pub model: String,
+    pub sessions: i64,
+    pub total_tokens: i64,
+    pub tool_calls: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemStats {
+    pub total_sessions: i64,
+    pub total_messages: i64,
+    pub total_tool_calls: i64,
+    pub total_input_tokens: i64,
+    pub total_output_tokens: i64,
+    pub total_cache_read_tokens: i64,
+    pub total_api_calls: i64,
+    pub today_tokens: i64,
+    pub today_tool_calls: i64,
+    pub model_breakdown: Vec<ModelUsageStat>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LabSnapshot {
     pub hermes_home: String,
     pub hermes_found: bool,
@@ -103,6 +125,7 @@ pub struct LabSnapshot {
     pub processes: Vec<ProcessInfo>,
     pub delegations: Vec<DelegationInfo>,
     pub events: Vec<LiveLogEvent>,
+    pub stats: SystemStats,
     pub collected_at: f64,
 }
 
@@ -415,6 +438,91 @@ fn extract_tool_from_tool_calls_json(raw: Option<&str>) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+fn empty_system_stats() -> SystemStats {
+    SystemStats {
+        total_sessions: 0,
+        total_messages: 0,
+        total_tool_calls: 0,
+        total_input_tokens: 0,
+        total_output_tokens: 0,
+        total_cache_read_tokens: 0,
+        total_api_calls: 0,
+        today_tokens: 0,
+        today_tool_calls: 0,
+        model_breakdown: Vec::new(),
+    }
+}
+
+fn read_system_stats(conn: &Connection, now: f64) -> SystemStats {
+    let mut stats = empty_system_stats();
+    let day_ago = now - 86_400.0;
+
+    if let Ok(row) = conn.query_row(
+        "SELECT
+            COUNT(*),
+            COALESCE(SUM(COALESCE(message_count, 0)), 0),
+            COALESCE(SUM(COALESCE(tool_call_count, 0)), 0),
+            COALESCE(SUM(COALESCE(input_tokens, 0)), 0),
+            COALESCE(SUM(COALESCE(output_tokens, 0)), 0),
+            COALESCE(SUM(COALESCE(cache_read_tokens, 0)), 0),
+            COALESCE(SUM(COALESCE(api_call_count, 0)), 0),
+            COALESCE(SUM(CASE WHEN COALESCE(last_activity_at, started_at) >= ?1 THEN COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN COALESCE(last_activity_at, started_at) >= ?1 THEN COALESCE(tool_call_count, 0) ELSE 0 END), 0)
+         FROM sessions
+         WHERE COALESCE(hidden, 0) = 0",
+        [day_ago],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, i64>(7)?,
+                r.get::<_, i64>(8)?,
+            ))
+        },
+    ) {
+        stats.total_sessions = row.0;
+        stats.total_messages = row.1;
+        stats.total_tool_calls = row.2;
+        stats.total_input_tokens = row.3;
+        stats.total_output_tokens = row.4;
+        stats.total_cache_read_tokens = row.5;
+        stats.total_api_calls = row.6;
+        stats.today_tokens = row.7;
+        stats.today_tool_calls = row.8;
+    }
+
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT
+            COALESCE(NULLIF(TRIM(model), ''), 'unknown') as mdl,
+            COUNT(*) as sess_cnt,
+            COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0) as tok_sum,
+            COALESCE(SUM(COALESCE(tool_call_count, 0)), 0) as tool_sum
+         FROM sessions
+         WHERE COALESCE(hidden, 0) = 0 AND COALESCE(message_count, 0) > 0
+         GROUP BY mdl
+         ORDER BY tok_sum DESC
+         LIMIT 5",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(ModelUsageStat {
+                model: r.get::<_, String>(0)?,
+                sessions: r.get::<_, i64>(1)?,
+                total_tokens: r.get::<_, i64>(2)?,
+                tool_calls: r.get::<_, i64>(3)?,
+            })
+        }) {
+            stats.model_breakdown = rows.flatten().collect();
+        }
+    }
+
+    stats
+}
+
 pub fn collect_snapshot() -> LabSnapshot {
     let home = resolve_hermes_home();
     let db_path = home.join("state.db");
@@ -434,6 +542,7 @@ pub fn collect_snapshot() -> LabSnapshot {
             processes,
             delegations: Vec::new(),
             events,
+            stats: empty_system_stats(),
             collected_at: now,
         };
     }
@@ -449,10 +558,12 @@ pub fn collect_snapshot() -> LabSnapshot {
             processes,
             delegations: Vec::new(),
             events,
+            stats: empty_system_stats(),
             collected_at: now,
         };
     };
     let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+    let stats = read_system_stats(&conn, now);
 
     // 1. Active turn leases
     let mut active_leases: HashSet<String> = HashSet::new();
@@ -757,6 +868,7 @@ pub fn collect_snapshot() -> LabSnapshot {
         processes,
         delegations,
         events,
+        stats,
         collected_at: now,
     }
 }

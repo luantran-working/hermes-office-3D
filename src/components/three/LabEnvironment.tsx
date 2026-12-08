@@ -2,18 +2,18 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
-import { AgentNode, GatewayStatus, RevenueMetrics, ThemeMode } from '../../types/hermes';
+import { AgentNode, GatewayStatus, SystemStats, ThemeMode } from '../../types/hermes';
 import { GATEWAY_CORE_POS } from '../../utils/labLayout';
-import { drawKanbanBoard, drawRevenueBoard } from '../../utils/screenTextures';
+import { drawKanbanBoard, drawTelemetryBoard } from '../../utils/screenTextures';
 
 interface LabEnvironmentProps {
   gateway: GatewayStatus;
   activeCount: number;
   agents: AgentNode[];
-  revenue: RevenueMetrics;
+  stats: SystemStats;
   theme: ThemeMode;
   showDrone: boolean;
-  onFocusRevenue: () => void;
+  onFocusTelemetry: () => void;
 }
 
 function LabPlant({ position }: { position: [number, number, number] }) {
@@ -156,13 +156,13 @@ function PatrolDrone() {
   );
 }
 
-function RevenueWallboard({
-  revenue,
+function TelemetryWallboard({
+  stats,
   agents,
   theme,
   onClick,
 }: {
-  revenue: RevenueMetrics;
+  stats: SystemStats;
   agents: AgentNode[];
   theme: ThemeMode;
   onClick: () => void;
@@ -182,10 +182,10 @@ function RevenueWallboard({
   useEffect(() => {
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawRevenueBoard(ctx, canvas.width, canvas.height, revenue, agents, tickRef.current, theme);
+      drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, tickRef.current, theme);
       texture.needsUpdate = true;
     }
-  }, [canvas, texture, revenue, agents, theme]);
+  }, [canvas, texture, stats, agents, theme]);
 
   useFrame(({ clock }) => {
     const step = Math.floor(clock.getElapsedTime() * 2);
@@ -193,7 +193,7 @@ function RevenueWallboard({
       tickRef.current = step;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        drawRevenueBoard(ctx, canvas.width, canvas.height, revenue, agents, step, theme);
+        drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, step, theme);
         texture.needsUpdate = true;
       }
     }
@@ -374,10 +374,10 @@ export function LabEnvironment({
   gateway,
   activeCount,
   agents,
-  revenue,
+  stats,
   theme,
   showDrone,
-  onFocusRevenue,
+  onFocusTelemetry,
 }: LabEnvironmentProps) {
   const isDark = theme === 'dark';
 
@@ -461,12 +461,12 @@ export function LabEnvironment({
         </group>
       </group>
 
-      {/* Live 3D Revenue Wallboard (Right Side of Back Wall) */}
-      <RevenueWallboard
-        revenue={revenue}
+      {/* Live 3D Token & Telemetry Wallboard (Right Side of Back Wall) */}
+      <TelemetryWallboard
+        stats={stats}
         agents={agents}
         theme={theme}
-        onClick={onFocusRevenue}
+        onClick={onFocusTelemetry}
       />
 
       {/* Left Glass Partition + Live Kanban Board */}

@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import {
   Boxes,
   Camera,
+  Cpu,
   Eye,
   EyeOff,
   MessageSquare,
@@ -16,11 +17,9 @@ import {
   RotateCw,
   Server,
   Sun,
-  TrendingUp,
 } from 'lucide-react';
-import { CameraPreset, LabSnapshot, RevenueMetrics, ThemeMode } from './types/hermes';
+import { CameraPreset, LabSnapshot, ThemeMode } from './types/hermes';
 import { buildDemoSnapshot } from './utils/demoSimulation';
-import { advanceRevenueTick, createInitialRevenue } from './utils/revenueEngine';
 import { LabScene } from './components/three/LabScene';
 import { AgentRosterPanel } from './components/hud/AgentRosterPanel';
 import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPanel';
@@ -41,8 +40,6 @@ export function App() {
   const [showDrone, setShowDrone] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('overview');
-  const [revenue, setRevenue] = useState<RevenueMetrics>(() => createInitialRevenue());
-  const [revenueTick, setRevenueTick] = useState(0);
 
   // Subscribe to Tauri live telemetry events & initial snapshot
   useEffect(() => {
@@ -82,19 +79,6 @@ export function App() {
     return liveSnapshot;
   }, [demoMode, liveSnapshot, demoTick]);
 
-  // Realtime Revenue Ticker synchronized with agent activity
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setRevenueTick((t) => t + 1);
-    }, 2600);
-    return () => window.clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    if (revenueTick === 0) return;
-    setRevenue((prev) => advanceRevenueTick(prev, snapshot.agents, revenueTick));
-  }, [revenueTick, snapshot.agents]);
-
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
     [snapshot.agents, selectedAgentId]
@@ -104,10 +88,8 @@ export function App() {
     (a) => a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
   ).length;
 
-  const totalTokens = snapshot.agents.reduce(
-    (sum, a) => sum + a.input_tokens + a.output_tokens,
-    0
-  );
+  const systemTotalTokens =
+    snapshot.stats.total_input_tokens + snapshot.stats.total_output_tokens;
 
   const handleSelectAgent = (id: string | null) => {
     setSelectedAgentId(id);
@@ -124,13 +106,11 @@ export function App() {
     } else {
       setDemoTick((t) => t + 1);
     }
-    setRevenueTick((t) => t + 1);
   };
 
-  const handleBoostBurst = () => {
+  const handleDemoStep = () => {
     if (!demoMode) setDemoMode(true);
     setDemoTick((t) => t + 1);
-    setRevenueTick((t) => t + 1);
   };
 
   return (
@@ -139,11 +119,10 @@ export function App() {
       <div className="canvas-layer">
         <LabScene
           snapshot={snapshot}
-          revenue={revenue}
           theme={theme}
           selectedAgentId={selectedAgentId}
           onSelectAgent={handleSelectAgent}
-          onFocusRevenue={() => setCameraPreset('revenue')}
+          onFocusTelemetry={() => setCameraPreset('telemetry')}
           showAllBubbles={showAllBubbles}
           showDrone={showDrone}
           autoRotate={autoRotate}
@@ -183,12 +162,12 @@ export function App() {
                 <button
                   type="button"
                   className="pill"
-                  style={{ cursor: 'pointer', color: '#10b981', borderColor: 'rgba(16,185,129,0.35)' }}
-                  onClick={() => setCameraPreset('revenue')}
-                  title="Zoom đến Bảng Doanh Số 3D trong phòng lab"
+                  style={{ cursor: 'pointer', color: '#0ea5e9', borderColor: 'rgba(14,165,233,0.35)' }}
+                  onClick={() => setCameraPreset('telemetry')}
+                  title="Zoom đến Bảng Token & KPI 3D trong phòng lab"
                 >
-                  <TrendingUp size={12} />
-                  <span className="mono">{revenue.todayRevenueVnd.toLocaleString('vi-VN')}₫</span>
+                  <Cpu size={12} />
+                  <span className="mono">{formatCompactTokens(systemTotalTokens)} tok</span>
                 </button>
               </div>
               <div className="brand-sub mono">{snapshot.hermes_home}</div>
@@ -219,10 +198,10 @@ export function App() {
             </button>
             <button
               type="button"
-              className={`btn ${cameraPreset === 'revenue' ? 'active' : ''}`}
-              onClick={() => setCameraPreset('revenue')}
+              className={`btn ${cameraPreset === 'telemetry' ? 'active' : ''}`}
+              onClick={() => setCameraPreset('telemetry')}
             >
-              <TrendingUp size={13} /> Doanh số 3D
+              <Cpu size={13} /> Bảng Token 3D
             </button>
 
             <button
@@ -276,10 +255,10 @@ export function App() {
               <button
                 type="button"
                 className="btn"
-                onClick={handleBoostBurst}
-                title="Đẩy nhanh chu kỳ xử lý & phát sinh giao dịch mới"
+                onClick={handleDemoStep}
+                title="Đẩy nhanh chu kỳ mô phỏng"
               >
-                <Plus size={13} /> Chốt đơn / Step
+                <Plus size={13} /> Next Step
               </button>
             )}
 
@@ -317,14 +296,15 @@ export function App() {
             <div className="right-rail">
               <InspectorAndStreamPanel
                 selectedAgent={selectedAgent}
+                agents={snapshot.agents}
                 events={snapshot.events}
                 processes={snapshot.processes}
-                revenue={revenue}
+                stats={snapshot.stats}
                 onClearSelection={() => {
                   setSelectedAgentId(null);
                   setCameraPreset('overview');
                 }}
-                onFocusRevenueBoard={() => setCameraPreset('revenue')}
+                onFocusTelemetryBoard={() => setCameraPreset('telemetry')}
               />
             </div>
           </div>
@@ -345,15 +325,18 @@ export function App() {
               Luồng kết nối: <strong style={{ color: '#f59e0b' }}>{snapshot.flows.length}</strong>
             </span>
             <span className="stat-item">
-              Đơn chốt: <strong style={{ color: '#10b981' }}>{revenue.ordersCompleted}</strong>
+              Tool calls: <strong style={{ color: '#10b981' }}>{snapshot.stats.total_tool_calls.toLocaleString('en-US')}</strong>
             </span>
             <span className="stat-item">
-              Tổng Tokens: <strong className="mono">{formatCompactTokens(totalTokens)}</strong>
+              Tokens 24h: <strong className="mono">{formatCompactTokens(snapshot.stats.today_tokens)}</strong>
+            </span>
+            <span className="stat-item">
+              Tổng Tokens: <strong className="mono">{formatCompactTokens(systemTotalTokens)}</strong>
             </span>
           </div>
 
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Kéo chuột xoay 3D · Click bàn/nhân viên xem code & luồng · Click Bảng Doanh Số 3D để zoom
+            Kéo chuột xoay 3D · Click bàn/nhân viên xem code & luồng · Click Bảng Token 3D để zoom
           </div>
         </div>
       </div>

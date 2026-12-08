@@ -22,8 +22,10 @@ export function AgentCharacter({
 }: AgentCharacterProps) {
   const torsoRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
-  const rightArmRef = useRef<THREE.Group>(null);
+  const leftUpperRef = useRef<THREE.Group>(null);
+  const rightUpperRef = useRef<THREE.Group>(null);
+  const leftForearmRef = useRef<THREE.Group>(null);
+  const rightForearmRef = useRef<THREE.Group>(null);
   const thinkingOrbitRef = useRef<THREE.Group>(null);
 
   const palette = getChannelPalette(agent.channel);
@@ -34,58 +36,71 @@ export function AgentCharacter({
     const t = clock.getElapsedTime() + seed * 0.37;
 
     if (torsoRef.current) {
-      // Subtle breathing & lean forward when working
+      // Negative rotation around +X tilts +Y (upper body) forward toward -Z (desk)
       const lean =
         agent.status === 'tool_use' || agent.status === 'working'
-          ? -0.1
+          ? -0.11
           : agent.status === 'thinking'
-            ? -0.04
-            : 0.03;
+            ? -0.05
+            : 0.02;
       torsoRef.current.rotation.x = THREE.MathUtils.lerp(
         torsoRef.current.rotation.x,
-        lean + Math.sin(t * 2.1) * 0.02,
+        lean + Math.sin(t * 2.1) * 0.018,
         0.1
       );
-      torsoRef.current.position.y = 0.72 + Math.sin(t * 2.2) * 0.012;
+      torsoRef.current.position.y = 0.72 + Math.sin(t * 2.2) * 0.01;
     }
 
     if (headRef.current) {
       if (agent.status === 'tool_use' || agent.status === 'working') {
-        // Scanning between left & right monitors
         headRef.current.rotation.y = Math.sin(t * 2.4) * 0.22;
-        headRef.current.rotation.x = 0.08 + Math.sin(t * 4.5) * 0.03;
+        headRef.current.rotation.x = -0.06 + Math.sin(t * 4.5) * 0.03;
         headRef.current.rotation.z = 0;
       } else if (agent.status === 'thinking') {
-        // Thoughtful head tilt & slow nod
-        headRef.current.rotation.z = Math.sin(t * 1.1) * 0.14;
-        headRef.current.rotation.x = -0.06 + Math.sin(t * 1.8) * 0.05;
+        headRef.current.rotation.z = Math.sin(t * 1.1) * 0.12;
+        headRef.current.rotation.x = 0.04 + Math.sin(t * 1.8) * 0.04;
         headRef.current.rotation.y = Math.sin(t * 0.8) * 0.12;
       } else {
         headRef.current.rotation.y = Math.sin(t * 0.6) * 0.08;
-        headRef.current.rotation.x = 0.02;
+        headRef.current.rotation.x = 0.01;
         headRef.current.rotation.z = 0;
       }
     }
 
-    if (leftArmRef.current && rightArmRef.current) {
+    // Positive rotation.x swings downward (-Y) limbs FORWARD toward -Z (keyboard)
+    if (
+      leftUpperRef.current &&
+      rightUpperRef.current &&
+      leftForearmRef.current &&
+      rightForearmRef.current
+    ) {
       if (agent.status === 'tool_use' || agent.status === 'working') {
-        // Rapid alternating typing motion over keyboard
-        leftArmRef.current.rotation.x = -0.95 + Math.sin(t * 16) * 0.14;
-        rightArmRef.current.rotation.x = -0.95 + Math.cos(t * 16) * 0.14;
-        leftArmRef.current.rotation.z = 0.08;
-        rightArmRef.current.rotation.z = -0.08;
+        leftUpperRef.current.rotation.x = 0.56;
+        rightUpperRef.current.rotation.x = 0.56;
+        // Positive Z on left arm (x < 0) & negative Z on right arm (x > 0) angles hands inward to keyboard
+        leftUpperRef.current.rotation.z = 0.12;
+        rightUpperRef.current.rotation.z = -0.12;
+
+        leftForearmRef.current.rotation.x = 1.4 + Math.sin(t * 18) * 0.17;
+        rightForearmRef.current.rotation.x = 1.4 + Math.cos(t * 18) * 0.17;
       } else if (agent.status === 'thinking') {
-        // Right hand raised near chin, left resting on desk
-        leftArmRef.current.rotation.x = -0.65;
-        leftArmRef.current.rotation.z = 0.1;
-        rightArmRef.current.rotation.x = -1.55 + Math.sin(t * 2.0) * 0.05;
-        rightArmRef.current.rotation.z = 0.32;
+        // Left arm resting forward on desk, right hand raised toward chin
+        leftUpperRef.current.rotation.x = 0.44;
+        leftUpperRef.current.rotation.z = 0.08;
+        leftForearmRef.current.rotation.x = 1.05;
+
+        rightUpperRef.current.rotation.x = 0.86;
+        rightUpperRef.current.rotation.z = -0.22;
+        rightForearmRef.current.rotation.x = 1.85 + Math.sin(t * 2.0) * 0.06;
       } else {
-        // Relaxed resting pose
-        leftArmRef.current.rotation.x = -0.35 + Math.sin(t * 1.4) * 0.03;
-        rightArmRef.current.rotation.x = -0.35 - Math.sin(t * 1.4) * 0.03;
-        leftArmRef.current.rotation.z = 0.12;
-        rightArmRef.current.rotation.z = -0.12;
+        // Relaxed resting pose on armrests / lap
+        leftUpperRef.current.rotation.x = 0.25 + Math.sin(t * 1.4) * 0.02;
+        rightUpperRef.current.rotation.x = 0.25 - Math.sin(t * 1.4) * 0.02;
+        leftUpperRef.current.rotation.z = 0.04;
+        rightUpperRef.current.rotation.z = -0.04;
+
+        leftForearmRef.current.rotation.x = 0.88;
+        rightForearmRef.current.rotation.x = 0.88;
       }
     }
 
@@ -113,34 +128,28 @@ export function AgentCharacter({
         {/* Lower Legs & Shoes */}
         {[-0.12, 0.12].map((lx, idx) => (
           <group key={idx} position={[lx, 0.44, -0.18]}>
-            {/* Thigh */}
             <RoundedBox args={[0.12, 0.12, 0.34]} radius={0.04} position={[0, 0, 0.04]} castShadow>
               <meshStandardMaterial color="#0f172a" roughness={0.75} />
             </RoundedBox>
-            {/* Shin */}
             <RoundedBox args={[0.1, 0.36, 0.1]} radius={0.03} position={[0, -0.2, -0.12]} castShadow>
               <meshStandardMaterial color="#1e293b" roughness={0.75} />
             </RoundedBox>
-            {/* Shoe */}
             <RoundedBox args={[0.11, 0.07, 0.18]} radius={0.025} position={[0, -0.4, -0.15]} castShadow>
               <meshStandardMaterial color="#334155" roughness={0.5} />
             </RoundedBox>
           </group>
         ))}
 
-        {/* Articulated Torso + Arms + Head */}
+        {/* Articulated Torso + Two-Segment Arms + Head */}
         <group ref={torsoRef} position={[0, 0.72, 0]}>
-          {/* Lab Jacket / Hoodie Torso */}
           <RoundedBox args={[0.42, 0.48, 0.25]} radius={0.07} castShadow>
             <meshStandardMaterial color={palette.suit} roughness={0.55} metalness={0.15} />
           </RoundedBox>
 
-          {/* Collar / Trim */}
           <RoundedBox args={[0.3, 0.08, 0.26]} radius={0.03} position={[0, 0.22, 0]}>
             <meshStandardMaterial color={palette.trim} roughness={0.4} />
           </RoundedBox>
 
-          {/* Chest Status Badge */}
           <mesh position={[-0.1, 0.08, -0.13]}>
             <boxGeometry args={[0.09, 0.04, 0.015]} />
             <meshStandardMaterial
@@ -150,26 +159,36 @@ export function AgentCharacter({
             />
           </mesh>
 
-          {/* Left Arm */}
-          <group ref={leftArmRef} position={[-0.25, 0.16, -0.02]}>
-            <RoundedBox args={[0.1, 0.34, 0.1]} radius={0.04} position={[0, -0.14, 0]} castShadow>
+          {/* Left Arm (Upper Arm + Elbow + Forearm + Hand) */}
+          <group ref={leftUpperRef} position={[-0.25, 0.16, -0.02]}>
+            <RoundedBox args={[0.1, 0.24, 0.1]} radius={0.04} position={[0, -0.11, 0]} castShadow>
               <meshStandardMaterial color={palette.suit} roughness={0.55} />
             </RoundedBox>
-            <mesh position={[0, -0.32, 0]} castShadow>
-              <sphereGeometry args={[0.055, 12, 12]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
-            </mesh>
+            <group ref={leftForearmRef} position={[0, -0.22, 0]}>
+              <RoundedBox args={[0.085, 0.32, 0.085]} radius={0.035} position={[0, -0.15, 0]} castShadow>
+                <meshStandardMaterial color={palette.trim} roughness={0.45} />
+              </RoundedBox>
+              <mesh position={[0, -0.32, 0]} castShadow>
+                <sphereGeometry args={[0.052, 12, 12]} />
+                <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
+              </mesh>
+            </group>
           </group>
 
-          {/* Right Arm */}
-          <group ref={rightArmRef} position={[0.25, 0.16, -0.02]}>
-            <RoundedBox args={[0.1, 0.34, 0.1]} radius={0.04} position={[0, -0.14, 0]} castShadow>
+          {/* Right Arm (Upper Arm + Elbow + Forearm + Hand) */}
+          <group ref={rightUpperRef} position={[0.25, 0.16, -0.02]}>
+            <RoundedBox args={[0.1, 0.24, 0.1]} radius={0.04} position={[0, -0.11, 0]} castShadow>
               <meshStandardMaterial color={palette.suit} roughness={0.55} />
             </RoundedBox>
-            <mesh position={[0, -0.32, 0]} castShadow>
-              <sphereGeometry args={[0.055, 12, 12]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
-            </mesh>
+            <group ref={rightForearmRef} position={[0, -0.22, 0]}>
+              <RoundedBox args={[0.085, 0.32, 0.085]} radius={0.035} position={[0, -0.15, 0]} castShadow>
+                <meshStandardMaterial color={palette.trim} roughness={0.45} />
+              </RoundedBox>
+              <mesh position={[0, -0.32, 0]} castShadow>
+                <sphereGeometry args={[0.052, 12, 12]} />
+                <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
+              </mesh>
+            </group>
           </group>
 
           {/* Head & Expressive Visor */}
@@ -178,12 +197,10 @@ export function AgentCharacter({
               <meshStandardMaterial color="#e2e8f0" roughness={0.35} metalness={0.2} />
             </RoundedBox>
 
-            {/* Dark Face Visor (facing -Z toward monitor) */}
             <RoundedBox args={[0.25, 0.14, 0.04]} radius={0.03} position={[0, 0.01, -0.145]}>
               <meshStandardMaterial color="#020617" roughness={0.15} metalness={0.8} />
             </RoundedBox>
 
-            {/* Glowing Eyes inside Visor */}
             {[-0.06, 0.06].map((ex, ei) => (
               <mesh key={ei} position={[ex, 0.015, -0.168]}>
                 <boxGeometry args={[0.045, isThinking ? 0.024 : 0.042, 0.01]} />
@@ -195,7 +212,6 @@ export function AgentCharacter({
               </mesh>
             ))}
 
-            {/* Headset / Ear Cups + Mic */}
             {[-0.17, 0.17].map((hx, hi) => (
               <mesh key={hi} position={[hx, 0.0, 0]} rotation={[0, 0, Math.PI / 2]}>
                 <cylinderGeometry args={[0.065, 0.065, 0.04, 14]} />
@@ -203,7 +219,6 @@ export function AgentCharacter({
               </mesh>
             ))}
 
-            {/* Antenna / Signal Beacon on top */}
             <mesh position={[0.1, 0.2, 0.04]}>
               <cylinderGeometry args={[0.012, 0.015, 0.12, 8]} />
               <meshStandardMaterial color="#64748b" metalness={0.8} />

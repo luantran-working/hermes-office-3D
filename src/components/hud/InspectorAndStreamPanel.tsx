@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Activity, Bot, Terminal, Layers, TrendingUp, X } from 'lucide-react';
-import { AgentNode, LiveLogEvent, ProcessInfo, RevenueMetrics } from '../../types/hermes';
+import { Activity, Bot, Cpu, Layers, Terminal, X } from 'lucide-react';
+import { AgentNode, LiveLogEvent, ProcessInfo, SystemStats } from '../../types/hermes';
 import {
   formatCompactTokens,
   formatRelativeTime,
@@ -9,24 +9,26 @@ import {
 
 interface InspectorAndStreamPanelProps {
   selectedAgent: AgentNode | null;
+  agents: AgentNode[];
   events: LiveLogEvent[];
   processes: ProcessInfo[];
-  revenue: RevenueMetrics;
+  stats: SystemStats;
   onClearSelection: () => void;
-  onFocusRevenueBoard: () => void;
+  onFocusTelemetryBoard: () => void;
 }
 
 export function InspectorAndStreamPanel({
   selectedAgent,
+  agents,
   events,
   processes,
-  revenue,
+  stats,
   onClearSelection,
-  onFocusRevenueBoard,
+  onFocusTelemetryBoard,
 }: InspectorAndStreamPanelProps) {
-  const [tab, setTab] = useState<'inspector' | 'revenue' | 'stream' | 'procs'>('revenue');
+  const [tab, setTab] = useState<'inspector' | 'telemetry' | 'stream' | 'procs'>('telemetry');
   const [logQuery, setLogQuery] = useState('');
-  const activeTab = !selectedAgent && tab === 'inspector' ? 'revenue' : tab;
+  const activeTab = !selectedAgent && tab === 'inspector' ? 'telemetry' : tab;
 
   const filteredEvents = events.filter((ev) => {
     if (!logQuery.trim()) return true;
@@ -38,7 +40,13 @@ export function InspectorAndStreamPanel({
     );
   });
 
-  const maxHourly = Math.max(...revenue.hourlySeries, 1);
+  const totalTokens = stats.total_input_tokens + stats.total_output_tokens;
+  const cacheRate =
+    stats.total_input_tokens > 0
+      ? Math.min(100, (stats.total_cache_read_tokens / stats.total_input_tokens) * 100)
+      : 0;
+  const topAgents = agents.slice(0, 8);
+  const maxAgentTok = Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1);
 
   return (
     <div
@@ -59,11 +67,11 @@ export function InspectorAndStreamPanel({
           )}
           <button
             type="button"
-            className={`btn ${activeTab === 'revenue' ? 'active' : ''}`}
+            className={`btn ${activeTab === 'telemetry' ? 'active' : ''}`}
             style={{ padding: '4px 8px', fontSize: '11px' }}
-            onClick={() => setTab('revenue')}
+            onClick={() => setTab('telemetry')}
           >
-            <TrendingUp size={12} /> Doanh số
+            <Cpu size={12} /> Token & KPI
           </button>
           <button
             type="button"
@@ -226,79 +234,111 @@ export function InspectorAndStreamPanel({
               ))
             )}
           </div>
-        ) : activeTab === 'revenue' ? (
+        ) : activeTab === 'telemetry' ? (
           <div>
             <div className="event-row" style={{ padding: '12px', marginBottom: '10px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  DOANH SỐ HÔM NAY (LIVE)
+                  TỔNG TOKENS HỆ THỐNG (THẬT)
                 </span>
                 <button
                   type="button"
                   className="btn"
                   style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                  onClick={onFocusRevenueBoard}
+                  onClick={onFocusTelemetryBoard}
                 >
                   Zoom bảng 3D
                 </button>
               </div>
               <div
                 className="mono"
-                style={{ fontSize: '22px', fontWeight: 800, color: '#10b981', marginTop: '6px' }}
+                style={{ fontSize: '22px', fontWeight: 800, color: '#0ea5e9', marginTop: '6px' }}
               >
-                {revenue.todayRevenueVnd.toLocaleString('vi-VN')} ₫
+                {totalTokens.toLocaleString('en-US')}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-soft)', marginTop: '4px' }}>
-                Đơn chốt: <strong>{revenue.ordersCompleted}</strong> · Tỷ lệ:{' '}
-                <strong>{revenue.conversionRate.toFixed(1)}%</strong> · TB/đơn:{' '}
-                <strong className="mono">{revenue.avgTicketVnd.toLocaleString('vi-VN')}₫</strong>
+                In: <strong className="mono">{formatCompactTokens(stats.total_input_tokens)}</strong> · Out:{' '}
+                <strong className="mono">{formatCompactTokens(stats.total_output_tokens)}</strong> · Cache:{' '}
+                <strong style={{ color: '#10b981' }}>{cacheRate.toFixed(1)}%</strong>
               </div>
             </div>
 
-            {/* Mini Bar Chart */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '6px',
+                marginBottom: '10px',
+              }}
+            >
+              <div className="event-row" style={{ margin: 0 }}>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>24h qua</div>
+                <div className="mono" style={{ fontSize: '12px', fontWeight: 700, color: '#10b981', marginTop: '2px' }}>
+                  {formatCompactTokens(stats.today_tokens)} tok
+                </div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                  {stats.today_tool_calls.toLocaleString('en-US')} tools
+                </div>
+              </div>
+              <div className="event-row" style={{ margin: 0 }}>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Tổng phiên / Lệnh</div>
+                <div className="mono" style={{ fontSize: '12px', fontWeight: 700, marginTop: '2px' }}>
+                  {stats.total_sessions} sessions
+                </div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                  {stats.total_tool_calls.toLocaleString('en-US')} tools · {stats.total_messages.toLocaleString('en-US')} msgs
+                </div>
+              </div>
+            </div>
+
+            {/* Per-Agent Token Bar Chart */}
             <div className="event-row" style={{ padding: '10px 12px', marginBottom: '10px' }}>
               <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>
-                TĂNG TRƯỞNG THEO GIỜ (TRIỆU ₫)
+                TOKEN THEO AGENT GẦN NHẤT
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: '5px', height: '64px' }}>
-                {revenue.hourlySeries.map((val, idx) => (
-                  <div
-                    key={idx}
-                    title={`${val}M ₫`}
-                    style={{
-                      flex: 1,
-                      height: `${Math.max(14, (val / maxHourly) * 100)}%`,
-                      borderRadius: '4px 4px 2px 2px',
-                      background:
-                        idx === revenue.hourlySeries.length - 1
-                          ? '#10b981'
-                          : 'rgba(56, 189, 248, 0.75)',
-                      transition: 'height 0.3s ease',
-                    }}
-                  />
-                ))}
+                {topAgents.map((ag) => {
+                  const tok = ag.input_tokens + ag.output_tokens;
+                  return (
+                    <div
+                      key={ag.id}
+                      title={`${ag.name}: ${tok.toLocaleString('en-US')} tokens`}
+                      style={{
+                        flex: 1,
+                        height: `${Math.max(12, (tok / maxAgentTok) * 100)}%`,
+                        borderRadius: '4px 4px 2px 2px',
+                        background: ag.has_active_lease ? '#10b981' : 'rgba(56, 189, 248, 0.78)',
+                        transition: 'height 0.3s ease',
+                      }}
+                    />
+                  );
+                })}
               </div>
             </div>
 
             <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-soft)', marginBottom: '6px' }}>
-              ĐƠN HÀNG / TASK VỪA CHỐT
+              PHÂN BỔ THEO MODEL (STATE.DB)
             </div>
-            {revenue.recentSales.map((sale) => (
-              <div key={sale.id} className="event-row">
-                <div className="event-row-head">
-                  <span className="mono" style={{ fontWeight: 600, color: '#0ea5e9' }}>
-                    {sale.id} · {sale.agentName}
-                  </span>
-                  <span className="mono">{sale.time}</span>
+            {stats.model_breakdown.length === 0 ? (
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Chưa có dữ liệu model.</div>
+            ) : (
+              stats.model_breakdown.map((m) => (
+                <div key={m.model} className="event-row">
+                  <div className="event-row-head">
+                    <span className="mono" style={{ fontWeight: 600, color: '#0ea5e9' }}>
+                      {m.model}
+                    </span>
+                    <span>{m.sessions} sessions</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px' }}>
+                    <span>Tool calls: <strong>{m.tool_calls.toLocaleString('en-US')}</strong></span>
+                    <span className="mono" style={{ fontWeight: 700, color: '#10b981' }}>
+                      {formatCompactTokens(m.total_tokens)} tok
+                    </span>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '11.5px', fontWeight: 500 }}>{sale.item}</span>
-                  <span className="mono" style={{ fontWeight: 700, color: '#10b981', flexShrink: 0 }}>
-                    +{sale.amountVnd.toLocaleString('vi-VN')}₫
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         ) : activeTab === 'procs' ? (
           <div>
