@@ -518,20 +518,46 @@ export function LabEnvironment({
         </mesh>
       ))}
 
-      {/* Back Architectural Wall */}
+      {/* Back Architectural Wall with Real Transparent Panoramic Window Opening */}
       <group position={[0, 0, -7.2]}>
-        <mesh position={[0, 2.2, 0]} receiveShadow>
-          <boxGeometry args={[20, 4.4, 0.25]} />
+        {/* Left wall pillar (x: -10 .. -7.8) */}
+        <mesh position={[-8.9, 2.2, 0]} receiveShadow>
+          <boxGeometry args={[2.2, 4.4, 0.25]} />
           <meshStandardMaterial color={wallColor} roughness={0.78} metalness={0.15} />
         </mesh>
+        {/* Right wall section behind Gateway & Telemetry Board (x: -3.0 .. +10) */}
+        <mesh position={[3.5, 2.2, 0]} receiveShadow>
+          <boxGeometry args={[13.0, 4.4, 0.25]} />
+          <meshStandardMaterial color={wallColor} roughness={0.78} metalness={0.15} />
+        </mesh>
+        {/* Window bottom sill (x: -7.8 .. -3.0, y: 0 .. 0.85) */}
+        <mesh position={[-5.4, 0.425, 0]} receiveShadow>
+          <boxGeometry args={[4.8, 0.85, 0.25]} />
+          <meshStandardMaterial color={wallColor} roughness={0.78} metalness={0.15} />
+        </mesh>
+        {/* Window top header (x: -7.8 .. -3.0, y: 3.25 .. 4.4) */}
+        <mesh position={[-5.4, 3.825, 0]} receiveShadow>
+          <boxGeometry args={[4.8, 1.15, 0.25]} />
+          <meshStandardMaterial color={wallColor} roughness={0.78} metalness={0.15} />
+        </mesh>
+
+        {/* Glowing Horizontal Wall Trim */}
         <mesh position={[0, 3.85, 0.14]}>
           <boxGeometry args={[18.8, 0.06, 0.03]} />
           <meshStandardMaterial
             color="#38bdf8"
             emissive="#0ea5e9"
-            emissiveIntensity={isDark ? 1.1 : 0.4}
+            emissiveIntensity={isDark ? 1.25 : 0.4}
           />
         </mesh>
+        {/* Exterior Back Wall Accent Light Strip (visible from outside at night) */}
+        {isDark && (
+          <mesh position={[0, 3.85, -0.14]}>
+            <boxGeometry args={[18.8, 0.08, 0.04]} />
+            <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={1.4} />
+          </mesh>
+        )}
+
         <Text
           position={[0, 4.12, 0.15]}
           fontSize={0.3}
@@ -543,26 +569,48 @@ export function LabEnvironment({
           HERMES LABS // MULTI-AGENT OBSERVATORY
         </Text>
 
-        {/* Panoramic Sky Window */}
-        <group position={[-5.4, 2.05, 0.14]}>
-          <RoundedBox args={[4.8, 2.4, 0.08]} radius={0.04}>
+        {/* Transparent Panoramic Glass Window looking out to Trees & Sky */}
+        <group position={[-5.4, 2.05, 0]}>
+          {/* Outer Aluminum Frame */}
+          <mesh position={[0, 1.18, 0]}>
+            <boxGeometry args={[4.86, 0.08, 0.28]} />
             <meshStandardMaterial color={isDark ? '#1e293b' : '#475569'} metalness={0.6} />
-          </RoundedBox>
-          <mesh position={[0, 0, 0.045]}>
-            <planeGeometry args={[4.55, 2.15]} />
-            <meshStandardMaterial
-              color={isDark ? '#061129' : '#bae6fd'}
-              emissive={isDark ? '#0c2752' : '#7dd3fc'}
-              emissiveIntensity={isDark ? 0.65 : 0.55}
-              roughness={0.2}
-            />
           </mesh>
-          <mesh position={[0, 0, 0.05]}>
-            <boxGeometry args={[0.05, 2.18, 0.02]} />
-            <meshStandardMaterial color="#334155" />
+          <mesh position={[0, -1.18, 0]}>
+            <boxGeometry args={[4.86, 0.08, 0.28]} />
+            <meshStandardMaterial color={isDark ? '#1e293b' : '#475569'} metalness={0.6} />
+          </mesh>
+          <mesh position={[0, 0, 0]}>
+            <boxGeometry args={[0.07, 2.34, 0.26]} />
+            <meshStandardMaterial color="#334155" metalness={0.6} />
+          </mesh>
+          {/* Real Transparent Glass */}
+          <mesh position={[0, 0, 0]}>
+            <boxGeometry args={[4.76, 2.32, 0.04]} />
+            <meshStandardMaterial
+              color={isDark ? '#0ea5e9' : '#e0f2fe'}
+              transparent
+              opacity={isDark ? 0.14 : 0.2}
+              metalness={0.85}
+              roughness={0.08}
+            />
           </mesh>
         </group>
       </group>
+
+      {/* Night Interior Overhead Suspended Light Bars */}
+      {[-5.0, 5.0].map((lx, idx) => (
+        <group key={idx} position={[lx, 4.3, 1.6]}>
+          <mesh>
+            <boxGeometry args={[0.16, 0.06, 7.6]} />
+            <meshStandardMaterial
+              color={isDark ? '#e0f2fe' : '#94a3b8'}
+              emissive={isDark ? '#38bdf8' : '#ffffff'}
+              emissiveIntensity={isDark ? 1.35 : 0.2}
+            />
+          </mesh>
+        </group>
+      ))}
 
       {/* Live 3D Token & Telemetry Wallboard */}
       <TelemetryWallboard

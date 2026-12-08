@@ -17,6 +17,7 @@ import {
 } from '../../utils/labLayout';
 import { Language } from '../../utils/i18n';
 import { LabEnvironment } from './LabEnvironment';
+import { OutdoorEnvironment } from './OutdoorEnvironment';
 import { WorkstationDesk } from './WorkstationDesk';
 import { AgentCharacter } from './AgentCharacter';
 import { DataFlowBeams } from './DataFlowBeams';
@@ -99,8 +100,8 @@ function CameraRig({
       autoRotate={autoRotate}
       autoRotateSpeed={0.65}
       minDistance={2.8}
-      maxDistance={28}
-      maxPolarAngle={Math.PI / 2 - 0.05}
+      maxDistance={38}
+      maxPolarAngle={Math.PI / 2 - 0.04}
       onStart={() => {
         transitioning.current = false;
       }}
@@ -149,7 +150,7 @@ export function LabScene({
   ).length;
 
   const isDark = theme === 'dark';
-  const bgColor = isDark ? '#050814' : '#cfe0f0';
+  const bgColor = isDark ? '#040713' : '#93c5fd';
 
   return (
     <Canvas
@@ -159,47 +160,57 @@ export function LabScene({
       onPointerMissed={() => onSelectAgent(null)}
     >
       <color attach="background" args={[bgColor]} />
-      <fog attach="fog" args={[bgColor, isDark ? 20 : 24, isDark ? 42 : 48]} />
+      <fog attach="fog" args={[bgColor, isDark ? 28 : 34, isDark ? 76 : 86]} />
 
       <ambientLight
-        intensity={isDark ? 0.48 : 0.88}
+        intensity={isDark ? 0.45 : 0.92}
         color={isDark ? '#cbd5e1' : '#ffffff'}
       />
       <hemisphereLight
-        args={[isDark ? '#38bdf8' : '#e0f2fe', isDark ? '#0f172a' : '#94a3b8', isDark ? 0.45 : 0.7]}
+        args={[isDark ? '#38bdf8' : '#e0f2fe', isDark ? '#0f172a' : '#65a864', isDark ? 0.45 : 0.72]}
       />
       <directionalLight
-        position={[8, 14, 9]}
-        intensity={isDark ? 1.35 : 1.75}
-        color={isDark ? '#f8fafc' : '#fffbeb'}
+        position={isDark ? [12, 16, -12] : [-12, 18, -10]}
+        intensity={isDark ? 0.95 : 1.95}
+        color={isDark ? '#93c5fd' : '#fffbeb'}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-near={1}
-        shadow-camera-far={38}
-        shadow-camera-left={-14}
-        shadow-camera-right={14}
-        shadow-camera-top={14}
-        shadow-camera-bottom={-14}
+        shadow-camera-far={55}
+        shadow-camera-left={-20}
+        shadow-camera-right={20}
+        shadow-camera-top={20}
+        shadow-camera-bottom={-20}
       />
       <pointLight
-        position={[-5, 4.5, 1.5]}
+        position={[-5, 4.1, 1.5]}
         color="#38bdf8"
-        intensity={isDark ? 1.8 : 0.6}
-        distance={12}
+        intensity={isDark ? 2.4 : 0.6}
+        distance={14}
       />
       <pointLight
-        position={[5, 4.5, 1.5]}
+        position={[5, 4.1, 1.5]}
         color="#818cf8"
-        intensity={isDark ? 1.8 : 0.6}
-        distance={12}
+        intensity={isDark ? 2.4 : 0.6}
+        distance={14}
       />
+      {isDark && (
+        <pointLight
+          position={[0, 4.1, 5.5]}
+          color="#fde68a"
+          intensity={1.5}
+          distance={14}
+        />
+      )}
 
       <CameraRig
         preset={cameraPreset}
         selectedPlacement={selectedPlacement}
         autoRotate={autoRotate}
       />
+
+      <OutdoorEnvironment theme={theme} />
 
       <LabEnvironment
         gateway={snapshot.gateway}
