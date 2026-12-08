@@ -6,7 +6,6 @@ import { AgentNode } from '../../types/hermes';
 import { Language } from '../../utils/i18n';
 import {
   DeskPlacement,
-  GATEWAY_CORE_POS,
   getChannelPalette,
   getStatusMeta,
 } from '../../utils/labLayout';
@@ -22,12 +21,102 @@ interface AgentCharacterProps {
   onDoubleClick?: (id: string) => void;
 }
 
-const COFFEE_SPOT = new THREE.Vector3(7.1, 0, -4.5);
+const COFFEE_SPOT = new THREE.Vector3(7.1, 0, -4.45);
+const COFFEE_FACING_ROT = -0.52;
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = b - a;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+/**
+ * Builds an obstacle-free corridor path from any workstation seat to the central aisle
+ * (z = -3.25) and on to the coffee bar, avoiding every desk, chair, and server rack.
+ */
+function buildDeskToCoffeeCurve(
+  seatWorld: THREE.Vector3,
+  placement: DeskPlacement
+): THREE.CatmullRomCurve3 {
+  const [px, , pz] = placement.position;
+  const isLeft = placement.wing === 'left';
+  const isOuter = Math.abs(px) > 5.0;
+
+  // Step sideways out of the chair into the open column lane
+  const stepOutX = isOuter ? (isLeft ? -5.05 : 5.05) : isLeft ? -1.85 : 1.85;
+  const stepOut = new THREE.Vector3(stepOutX, 0, seatWorld.z);
+
+  // Open horizontal row corridor behind/between desk rows
+  const corridorZ = pz + 1.55;
+  const aisleX = isLeft ? -0.65 : 0.65;
+
+  const points: THREE.Vector3[] = [seatWorld.clone(), stepOut];
+
+  if (isOuter) {
+    points.push(new THREE.Vector3(stepOutX, 0, corridorZ));
+  }
+  points.push(new THREE.Vector3(aisleX, 0, corridorZ));
+  // Travel along central aisle up to the open front-hall lane (z = -3.25)
+  if (corridorZ > -2.5) {
+    points.push(new THREE.Vector3(aisleX, 0, -3.25));
+  }
+  points.push(new THREE.Vector3(2.2, 0, -3.25));
+  points.push(new THREE.Vector3(5.6, 0, -3.35));
+  points.push(COFFEE_SPOT.clone());
+
+  // Deduplicate very close consecutive points so CatmullRom tangents stay stable
+  const deduped: THREE.Vector3[] = [];
+  for (const p of points) {
+    if (deduped.length === 0 || deduped[deduped.length - 1].distanceTo(p) > 0.25) {
+      deduped.push(p);
+    }
+  }
+  return new THREE.CatmullRomCurve3(deduped, false, 'catmullrom', 0.25);
+}
+
+/**
+ * Builds an obstacle-free arrival path from the Gateway Core front lane to the agent's seat.
+ */
+function buildArrivalCurve(
+  seatWorld: THREE.Vector3,
+  placement: DeskPlacement
+): THREE.CatmullRomCurve3 {
+  const [px, , pz] = placement.position;
+  const isLeft = placement.wing === 'left';
+  const isOuter = Math.abs(px) > 5.0;
+  const aisleX = isLeft ? -0.55 : 0.55;
+  const corridorZ = pz + 1.55;
+  const stepOutX = isOuter ? (isLeft ? -5.05 : 5.05) : isLeft ? -1.85 : 1.85;
+
+  const points: THREE.Vector3[] = [
+    new THREE.Vector3(0, 0, -3.25),
+    new THREE.Vector3(aisleX, 0, -3.25),
+    new THREE.Vector3(aisleX, 0, corridorZ),
+  ];
+  if (isOuter) {
+    points.push(new THREE.Vector3(stepOutX, 0, corridorZ));
+  }
+  points.push(new THREE.Vector3(stepOutX, 0, seatWorld.z));
+  points.push(seatWorld.clone());
+
+  const deduped: THREE.Vector3[] = [];
+  for (const p of points) {
+    if (deduped.length === 0 || deduped[deduped.length - 1].distanceTo(p) > 0.25) {
+      deduped.push(p);
+    }
+  }
+  return new THREE.CatmullRomCurve3(deduped, false, 'catmullrom', 0.25);
+}
 
 export function AgentCharacter({
   agent,
   placement,
-  parentPlacement,
   selected,
   showBubble,
   lang,
@@ -53,209 +142,219 @@ export function AgentCharacter({
     agent.id.charCodeAt(0) +
     agent.id.charCodeAt(Math.max(0, agent.id.length - 1)) * 7;
 
-  // World position of the chair seat
   const seatWorld = useMemo(() => {
     const localSeat = new THREE.Vector3(0, 0, 0.68);
     localSeat.applyAxisAngle(new THREE.Vector3(0, 1, 0), placement.rotationY);
     return localSeat.add(new THREE.Vector3(...placement.position));
   }, [placement]);
 
-  // Arrival start point if spawned recently
-  const arrivalStart = useMemo(() => {
-    if (parentPlacement) {
-      return new THREE.Vector3(
-        parentPlacement.position[0],
-        0,
-        parentPlacement.position[2] + 0.6
-      );
-    }
-    return new THREE.Vector3(GATEWAY_CORE_POS[0], 0, GATEWAY_CORE_POS[2] + 1.8);
-  }, [parentPlacement]);
+  const coffeeCurve = useMemo(
+    () => buildDeskToCoffeeCurve(seatWorld, placement),
+    [seatWorld, placement]
+  );
+
+  const arrivalCurve = useMemo(
+    () => buildArrivalCurve(seatWorld, placement),
+    [seatWorld, placement]
+  );
 
   const currentPos = useRef(seatWorld.clone());
   const currentRotY = useRef(placement.rotationY);
+  const standBlend = useRef(0); // 0 = seated, 1 = standing/walking
+  const walkBlend = useRef(0); // 0 = still, 1 = active leg stride
+  const coffeeProgress = useRef(0); // 0 = at desk, 1 = at coffee bar
   const arrivalProgress = useRef(
     Date.now() / 1000 - agent.started_at < 20 ? 0 : 1
   );
+  const lastStepPos = useRef(seatWorld.clone());
 
   useEffect(() => {
     if (arrivalProgress.current === 0) {
-      currentPos.current.copy(arrivalStart);
+      const start = arrivalCurve.getPointAt(0);
+      currentPos.current.copy(start);
+      lastStepPos.current.copy(start);
     }
-  }, [arrivalStart]);
+  }, [arrivalCurve]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock }, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
     const t = clock.getElapsedTime() + seed * 0.37;
     const isThinking = agent.status === 'thinking';
     const isToolUse = agent.status === 'tool_use';
     const isWorking = agent.status === 'working';
 
-    // 1. Determine target world position (Arrival Walk -> Coffee Break -> Seated Desk)
-    let targetPos = seatWorld;
-    let targetRot = placement.rotationY;
+    let desiredPos = seatWorld;
+    let desiredRot = placement.rotationY;
     let atCoffeeBar = false;
+    let walkingAlongPath = false;
 
     if (arrivalProgress.current < 1) {
-      arrivalProgress.current = Math.min(1, arrivalProgress.current + delta * 0.28);
-      const ease = 1 - Math.pow(1 - arrivalProgress.current, 2);
-      targetPos = arrivalStart.clone().lerp(seatWorld, ease);
-    } else if (agent.status === 'idle' && !selected) {
-      // Deterministic coffee break: only 1-2 idle agents visit coffee bar at a time
-      const slot = Math.floor(clock.getElapsedTime() / 28) % 6;
-      if (seed % 6 === slot) {
-        const sub = clock.getElapsedTime() % 28;
-        if (sub >= 4 && sub < 10) {
-          // Walk out to coffee bar
-          const p = (sub - 4) / 6;
-          targetPos = seatWorld.clone().lerp(COFFEE_SPOT, p);
-        } else if (sub >= 10 && sub < 17) {
-          // Stand & sip coffee at counter
-          targetPos = COFFEE_SPOT;
-          targetRot = -0.35;
-          atCoffeeBar = true;
-        } else if (sub >= 17 && sub < 23) {
-          // Walk back to desk
-          const p = (sub - 17) / 6;
-          targetPos = COFFEE_SPOT.clone().lerp(seatWorld, p);
+      arrivalProgress.current = Math.min(1, arrivalProgress.current + delta * 0.22);
+      const u = smoothstep(0, 1, arrivalProgress.current);
+      desiredPos = arrivalCurve.getPointAt(u);
+      const tan = arrivalCurve.getTangentAt(u);
+      desiredRot = Math.atan2(-tan.x, -tan.z);
+      walkingAlongPath = arrivalProgress.current < 0.96;
+    } else {
+      // Coffee break target: 1 idle agent at a time visits coffee bar
+      let wantCoffee = false;
+      if (agent.status === 'idle' && !selected) {
+        const cyclePeriod = 34;
+        const slot = Math.floor(clock.getElapsedTime() / cyclePeriod) % 6;
+        if (seed % 6 === slot) {
+          const phase = clock.getElapsedTime() % cyclePeriod;
+          if (phase >= 3 && phase < 23) {
+            wantCoffee = true;
+          }
         }
+      }
+
+      const targetCoffee = wantCoffee ? 1 : 0;
+      const rate = wantCoffee ? 0.14 : 0.22; // walk back slightly faster if work starts
+      if (Math.abs(coffeeProgress.current - targetCoffee) > 0.002) {
+        if (coffeeProgress.current < targetCoffee) {
+          coffeeProgress.current = Math.min(1, coffeeProgress.current + delta * rate);
+        } else {
+          coffeeProgress.current = Math.max(0, coffeeProgress.current - delta * rate);
+        }
+      } else {
+        coffeeProgress.current = targetCoffee;
+      }
+
+      const u = smoothstep(0, 1, coffeeProgress.current);
+      desiredPos = coffeeCurve.getPointAt(u);
+
+      if (coffeeProgress.current > 0.02 && coffeeProgress.current < 0.98) {
+        const tan = coffeeCurve.getTangentAt(u);
+        const dirSign = targetCoffee > coffeeProgress.current ? 1 : -1;
+        desiredRot = Math.atan2(-tan.x * dirSign, -tan.z * dirSign);
+        walkingAlongPath = true;
+      } else if (coffeeProgress.current >= 0.98) {
+        atCoffeeBar = true;
+        desiredRot = COFFEE_FACING_ROT;
+      } else {
+        desiredRot = placement.rotationY;
       }
     }
 
-    const moveVec = targetPos.clone().sub(currentPos.current);
-    const dist = moveVec.length();
-    const isWalking = dist > 0.06;
+    // Smoothly track desired position and compute actual speed for stride blending
+    currentPos.current.lerp(desiredPos, Math.min(1, delta * 12));
+    const frameSpeed = currentPos.current.distanceTo(lastStepPos.current) / Math.max(delta, 0.001);
+    lastStepPos.current.copy(currentPos.current);
 
-    if (isWalking) {
-      const step = Math.min(dist, delta * 2.4);
-      currentPos.current.addScaledVector(moveVec.normalize(), step);
-      // Character faces -Z locally when seated, so walking heading uses atan2(-dx, -dz)
-      const desiredHeading = Math.atan2(-moveVec.x, -moveVec.z);
-      let diff = desiredHeading - currentRotY.current;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      currentRotY.current += diff * Math.min(1, delta * 8);
-    } else {
-      currentPos.current.lerp(targetPos, Math.min(1, delta * 8));
-      let diff = targetRot - currentRotY.current;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      currentRotY.current += diff * Math.min(1, delta * 7);
-    }
+    const isMoving = walkingAlongPath || frameSpeed > 0.15;
+    currentRotY.current = lerpAngle(currentRotY.current, desiredRot, Math.min(1, delta * 7.5));
 
     if (rootRef.current) {
       rootRef.current.position.copy(currentPos.current);
       rootRef.current.rotation.y = currentRotY.current;
     }
 
-    // 2. Legs & Torso height (Walking/Standing vs Seated)
-    const standing = isWalking || atCoffeeBar;
+    // Smoothly blend standing vs seated and walking stride amplitude
+    const targetStand = isMoving || atCoffeeBar ? 1 : 0;
+    const targetWalk = isMoving ? 1 : 0;
+    standBlend.current = THREE.MathUtils.lerp(standBlend.current, targetStand, Math.min(1, delta * 7));
+    walkBlend.current = THREE.MathUtils.lerp(walkBlend.current, targetWalk, Math.min(1, delta * 8));
+
+    const sb = standBlend.current;
+    const wb = walkBlend.current;
+
     if (leftLegRef.current && rightLegRef.current && leftShinRef.current && rightShinRef.current) {
-      if (isWalking) {
-        const stride = Math.sin(t * 9.5) * 0.48;
-        leftLegRef.current.position.set(-0.12, 0.44, 0);
-        rightLegRef.current.position.set(0.12, 0.44, 0);
-        leftLegRef.current.rotation.x = stride;
-        rightLegRef.current.rotation.x = -stride;
-        leftShinRef.current.position.set(0, -0.22, 0);
-        rightShinRef.current.position.set(0, -0.22, 0);
-      } else if (atCoffeeBar) {
-        leftLegRef.current.position.set(-0.12, 0.44, 0);
-        rightLegRef.current.position.set(0.12, 0.44, 0);
-        leftLegRef.current.rotation.x = 0;
-        rightLegRef.current.rotation.x = 0;
-        leftShinRef.current.position.set(0, -0.22, 0);
-        rightShinRef.current.position.set(0, -0.22, 0);
-      } else {
-        // Seated posture
-        leftLegRef.current.position.set(-0.12, 0.44, -0.14);
-        rightLegRef.current.position.set(0.12, 0.44, -0.14);
-        leftLegRef.current.rotation.x = 0;
-        rightLegRef.current.rotation.x = 0;
-        leftShinRef.current.position.set(0, -0.2, -0.14);
-        rightShinRef.current.position.set(0, -0.2, -0.14);
-      }
+      const stride = Math.sin(t * 8.5) * 0.44 * wb;
+      leftLegRef.current.position.set(-0.12, 0.44, THREE.MathUtils.lerp(-0.14, 0, sb));
+      rightLegRef.current.position.set(0.12, 0.44, THREE.MathUtils.lerp(-0.14, 0, sb));
+      leftLegRef.current.rotation.x = stride;
+      rightLegRef.current.rotation.x = -stride;
+
+      const shinZ = THREE.MathUtils.lerp(-0.14, 0, sb);
+      const shinY = THREE.MathUtils.lerp(-0.2, -0.22, sb);
+      leftShinRef.current.position.set(0, shinY, shinZ);
+      rightShinRef.current.position.set(0, shinY, shinZ);
     }
 
     if (torsoRef.current) {
-      if (standing) {
-        const bob = isWalking ? Math.abs(Math.sin(t * 9.5)) * 0.035 : Math.sin(t * 2.0) * 0.01;
-        torsoRef.current.position.y = THREE.MathUtils.lerp(torsoRef.current.position.y, 0.88 + bob, 0.16);
-        torsoRef.current.rotation.x = THREE.MathUtils.lerp(torsoRef.current.rotation.x, isWalking ? -0.06 : 0, 0.14);
-      } else {
-        const lean = isToolUse || isWorking ? -0.11 : isThinking ? -0.05 : 0.02;
-        torsoRef.current.rotation.x = THREE.MathUtils.lerp(
-          torsoRef.current.rotation.x,
-          lean + Math.sin(t * 2.1) * 0.018,
-          0.12
-        );
-        torsoRef.current.position.y = THREE.MathUtils.lerp(
-          torsoRef.current.position.y,
-          0.72 + Math.sin(t * 2.2) * 0.01,
-          0.16
-        );
-      }
+      const seatedY = 0.72 + Math.sin(t * 2.2) * 0.008;
+      const standingY = 0.88 + Math.abs(Math.sin(t * 8.5)) * 0.025 * wb;
+      torsoRef.current.position.y = THREE.MathUtils.lerp(seatedY, standingY, sb);
+
+      const seatedLean = isToolUse || isWorking ? -0.11 : isThinking ? -0.05 : 0.02;
+      const targetLean = THREE.MathUtils.lerp(seatedLean, wb * -0.05, sb);
+      torsoRef.current.rotation.x = THREE.MathUtils.lerp(
+        torsoRef.current.rotation.x,
+        targetLean,
+        Math.min(1, delta * 8)
+      );
     }
 
     if (headRef.current) {
-      if (!standing && (isToolUse || isWorking)) {
-        headRef.current.rotation.y = Math.sin(t * 2.4) * 0.22;
-        headRef.current.rotation.x = -0.06 + Math.sin(t * 4.5) * 0.03;
-        headRef.current.rotation.z = 0;
-      } else if (!standing && isThinking) {
-        headRef.current.rotation.z = Math.sin(t * 1.1) * 0.12;
-        headRef.current.rotation.x = 0.04 + Math.sin(t * 1.8) * 0.04;
-        headRef.current.rotation.y = Math.sin(t * 0.8) * 0.12;
-      } else {
-        headRef.current.rotation.y = Math.sin(t * 0.9) * 0.18;
-        headRef.current.rotation.x = 0.01;
-        headRef.current.rotation.z = 0;
+      let hy = Math.sin(t * 0.8) * 0.12;
+      let hx = 0.01;
+      let hz = 0;
+      if (sb < 0.25 && (isToolUse || isWorking)) {
+        hy = Math.sin(t * 2.4) * 0.22;
+        hx = -0.06 + Math.sin(t * 4.5) * 0.03;
+      } else if (sb < 0.25 && isThinking) {
+        hz = Math.sin(t * 1.1) * 0.12;
+        hx = 0.04 + Math.sin(t * 1.8) * 0.04;
       }
+      const hStep = Math.min(1, delta * 7);
+      headRef.current.rotation.y = THREE.MathUtils.lerp(headRef.current.rotation.y, hy, hStep);
+      headRef.current.rotation.x = THREE.MathUtils.lerp(headRef.current.rotation.x, hx, hStep);
+      headRef.current.rotation.z = THREE.MathUtils.lerp(headRef.current.rotation.z, hz, hStep);
     }
 
-    // 3. Arms kinematics (Walking swing vs Forward typing vs Chin thinking)
+    // Smoothly blend arm poses (no sudden snaps!)
     if (
       leftUpperRef.current &&
       rightUpperRef.current &&
       leftForearmRef.current &&
       rightForearmRef.current
     ) {
-      if (isWalking) {
-        const swing = Math.sin(t * 9.5) * 0.45;
-        leftUpperRef.current.rotation.x = -swing;
-        rightUpperRef.current.rotation.x = swing;
-        leftUpperRef.current.rotation.z = 0.05;
-        rightUpperRef.current.rotation.z = -0.05;
-        leftForearmRef.current.rotation.x = 0.35;
-        rightForearmRef.current.rotation.x = 0.35;
+      let luX = 0.25;
+      let ruX = 0.25;
+      let luZ = 0.04;
+      let ruZ = -0.04;
+      let lfX = 0.88;
+      let rfX = 0.88;
+
+      if (wb > 0.35) {
+        const swing = Math.sin(t * 8.5) * 0.42 * wb;
+        luX = -swing;
+        ruX = swing;
+        luZ = 0.05;
+        ruZ = -0.05;
+        lfX = 0.3;
+        rfX = 0.3;
       } else if (atCoffeeBar) {
-        leftUpperRef.current.rotation.x = 0.1;
-        leftUpperRef.current.rotation.z = 0.05;
-        leftForearmRef.current.rotation.x = 0.3;
-        rightUpperRef.current.rotation.x = 0.55;
-        rightUpperRef.current.rotation.z = -0.1;
-        rightForearmRef.current.rotation.x = 1.45 + Math.sin(t * 2.2) * 0.15;
+        luX = 0.1;
+        luZ = 0.05;
+        lfX = 0.3;
+        ruX = 0.55;
+        ruZ = -0.1;
+        rfX = 1.45 + Math.sin(t * 2.2) * 0.14;
       } else if (isToolUse || isWorking) {
-        leftUpperRef.current.rotation.x = 0.56;
-        rightUpperRef.current.rotation.x = 0.56;
-        leftUpperRef.current.rotation.z = 0.12;
-        rightUpperRef.current.rotation.z = -0.12;
-        leftForearmRef.current.rotation.x = 1.4 + Math.sin(t * 18) * 0.17;
-        rightForearmRef.current.rotation.x = 1.4 + Math.cos(t * 18) * 0.17;
+        luX = 0.56;
+        ruX = 0.56;
+        luZ = 0.12;
+        ruZ = -0.12;
+        lfX = 1.4 + Math.sin(t * 18) * 0.17;
+        rfX = 1.4 + Math.cos(t * 18) * 0.17;
       } else if (isThinking) {
-        leftUpperRef.current.rotation.x = 0.44;
-        leftUpperRef.current.rotation.z = 0.08;
-        leftForearmRef.current.rotation.x = 1.05;
-        rightUpperRef.current.rotation.x = 0.86;
-        rightUpperRef.current.rotation.z = -0.22;
-        rightForearmRef.current.rotation.x = 1.85 + Math.sin(t * 2.0) * 0.06;
-      } else {
-        leftUpperRef.current.rotation.x = 0.25 + Math.sin(t * 1.4) * 0.02;
-        rightUpperRef.current.rotation.x = 0.25 - Math.sin(t * 1.4) * 0.02;
-        leftUpperRef.current.rotation.z = 0.04;
-        rightUpperRef.current.rotation.z = -0.04;
-        leftForearmRef.current.rotation.x = 0.88;
-        rightForearmRef.current.rotation.x = 0.88;
+        luX = 0.44;
+        luZ = 0.08;
+        lfX = 1.05;
+        ruX = 0.86;
+        ruZ = -0.22;
+        rfX = 1.85 + Math.sin(t * 2.0) * 0.06;
       }
+
+      const armBlend = Math.min(1, delta * 10);
+      leftUpperRef.current.rotation.x = THREE.MathUtils.lerp(leftUpperRef.current.rotation.x, luX, armBlend);
+      rightUpperRef.current.rotation.x = THREE.MathUtils.lerp(rightUpperRef.current.rotation.x, ruX, armBlend);
+      leftUpperRef.current.rotation.z = THREE.MathUtils.lerp(leftUpperRef.current.rotation.z, luZ, armBlend);
+      rightUpperRef.current.rotation.z = THREE.MathUtils.lerp(rightUpperRef.current.rotation.z, ruZ, armBlend);
+      leftForearmRef.current.rotation.x = THREE.MathUtils.lerp(leftForearmRef.current.rotation.x, lfX, armBlend);
+      rightForearmRef.current.rotation.x = THREE.MathUtils.lerp(rightForearmRef.current.rotation.x, rfX, armBlend);
     }
 
     if (thinkingOrbitRef.current) {

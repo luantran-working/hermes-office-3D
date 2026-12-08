@@ -182,17 +182,19 @@ function LabDog() {
   const barkRef = useRef(false);
   barkRef.current = barking;
 
-  // Wider playful patrol loop around Gateway, right aisle, and front hall
+  // Obstacle-free patrol loop strictly inside central aisle & open front hall
   const waypoints = useMemo(
     () => [
-      new THREE.Vector3(1.1, 0, 7.2),
-      new THREE.Vector3(-1.1, 0, 7.2),
-      new THREE.Vector3(-1.3, 0, 2.0),
-      new THREE.Vector3(-0.9, 0, -2.4),
-      new THREE.Vector3(1.5, 0, -3.2),
-      new THREE.Vector3(5.2, 0, -4.4),
-      new THREE.Vector3(1.6, 0, -0.2),
-      new THREE.Vector3(1.4, 0, 4.4),
+      new THREE.Vector3(0.75, 0, 7.0),
+      new THREE.Vector3(-0.75, 0, 7.0),
+      new THREE.Vector3(-0.85, 0, 2.0),
+      new THREE.Vector3(-0.75, 0, -2.9),
+      new THREE.Vector3(1.1, 0, -3.25),
+      new THREE.Vector3(5.8, 0, -3.5),
+      new THREE.Vector3(6.4, 0, -4.3),
+      new THREE.Vector3(5.2, 0, -3.3),
+      new THREE.Vector3(0.95, 0, -3.1),
+      new THREE.Vector3(0.95, 0, 3.8),
     ],
     []
   );
