@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   AlertTriangle,
   Boxes,
@@ -11,7 +12,9 @@ import {
   EyeOff,
   Image as ImageIcon,
   Languages,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Moon,
   PawPrint,
   Plane,
@@ -174,8 +177,82 @@ export function App() {
     setSettings((prev) => ({ ...prev, cameraPreset: preset }));
   }, []);
 
+  const setFullscreenMode = useCallback(
+    async (next: boolean) => {
+      setSettings((prev) => (prev.fullscreen === next ? prev : { ...prev, fullscreen: next }));
+      try {
+        if (tauriAvailable) {
+          await getCurrentWindow().setFullscreen(next);
+        } else if (next) {
+          if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+          }
+        } else if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch (err) {
+        console.error('Failed to change fullscreen mode:', err);
+      }
+    },
+    [tauriAvailable]
+  );
+
+  const toggleFullscreen = useCallback(() => {
+    void setFullscreenMode(!settings.fullscreen);
+  }, [setFullscreenMode, settings.fullscreen]);
+
+  // Restore saved Tauri fullscreen state on mount & stay synced with OS/browser window state
+  useEffect(() => {
+    if (tauriAvailable) {
+      const appWindow = getCurrentWindow();
+      if (settings.fullscreen) {
+        appWindow
+          .isFullscreen()
+          .then((cur) => {
+            if (!cur) return appWindow.setFullscreen(true);
+            return undefined;
+          })
+          .catch(console.error);
+      }
+
+      let unlistenResize: (() => void) | undefined;
+      appWindow
+        .onResized(() => {
+          appWindow
+            .isFullscreen()
+            .then((cur) => {
+              setSettings((prev) => (prev.fullscreen === cur ? prev : { ...prev, fullscreen: cur }));
+            })
+            .catch(() => {});
+        })
+        .then((unlisten) => {
+          unlistenResize = unlisten;
+        })
+        .catch(() => {});
+
+      return () => {
+        if (unlistenResize) unlistenResize();
+      };
+    }
+
+    const onFullscreenChange = () => {
+      const cur = Boolean(document.fullscreenElement);
+      setSettings((prev) => (prev.fullscreen === cur ? prev : { ...prev, fullscreen: cur }));
+    };
+    onFullscreenChange();
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tauriAvailable]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -221,7 +298,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCameraPreset, settingsOpen, launchOpen, terminalFocusAgentId]);
+  }, [handleCameraPreset, toggleFullscreen, settingsOpen, launchOpen, terminalFocusAgentId]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -692,6 +769,22 @@ export function App() {
                 <EyeOff size={14} color="#94a3b8" /> {tr.settingHideIdle}
               </span>
               <span className={`toggle-pill ${settings.hideIdle ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={toggleFullscreen}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {settings.fullscreen ? (
+                  <Minimize2 size={14} color="#38bdf8" />
+                ) : (
+                  <Maximize2 size={14} color="#38bdf8" />
+                )}{' '}
+                {tr.settingFullscreen}
+              </span>
+              <span className={`toggle-pill ${settings.fullscreen ? 'on' : ''}`} />
             </button>
 
             <div className="setting-row" style={{ cursor: 'default' }}>

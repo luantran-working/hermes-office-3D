@@ -29,6 +29,7 @@ export interface Translations {
   settingHideIdle: string;
   settingMaxDesks: string;
   settingSound: string;
+  settingFullscreen: string;
   settingScreenshot: string;
   settingRefreshNow: string;
   allProjects: string;
@@ -173,6 +174,7 @@ const EN: Translations = {
   settingHideIdle: 'Hide Idle Desks',
   settingMaxDesks: 'Max Workstations',
   settingSound: 'Sound Alerts',
+  settingFullscreen: 'Fullscreen (F11)',
   settingScreenshot: 'Capture 3D Screenshot',
   settingRefreshNow: 'Refresh Data Now',
   allProjects: 'All Projects',
@@ -262,7 +264,7 @@ const EN: Translations = {
   statCron: 'Cron',
   statTools: 'Tools',
   statTotalTokens: 'Total Tokens',
-  shortcutsHint: 'Keys: 1-5 Views · T Theme · Space Orbit · H HUD · Esc Reset',
+  shortcutsHint: 'Keys: 1-5 Views · T Theme · Space Orbit · H HUD · F11 Fullscreen · Esc Reset',
 
   boardTelemetryTitle: 'HERMES LABS // TOKEN & AGENT TELEMETRY (LIVE DB)',
   boardSystemTokens: 'TOTAL SYSTEM TOKENS (IN + OUT)',
@@ -309,6 +311,7 @@ const VI: Translations = {
   settingHideIdle: 'Ẩn bàn đang nghỉ',
   settingMaxDesks: 'Số bàn tối đa',
   settingSound: 'Âm thanh thông báo',
+  settingFullscreen: 'Toàn màn hình (F11)',
   settingScreenshot: 'Chụp ảnh phòng Lab 3D',
   settingRefreshNow: 'Làm mới dữ liệu ngay',
   allProjects: 'Tất cả dự án',
@@ -398,7 +401,7 @@ const VI: Translations = {
   statCron: 'Cron',
   statTools: 'Tool calls',
   statTotalTokens: 'Tổng Tokens',
-  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · T Sáng/Tối · Space Tự xoay · H HUD · Esc Thoát',
+  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · T Sáng/Tối · Space Tự xoay · H HUD · F11 Toàn màn hình · Esc Thoát',
 
   boardTelemetryTitle: 'HERMES LABS // TOKEN & AGENT TELEMETRY (LIVE DB)',
   boardSystemTokens: 'TỔNG TOKENS TOÀN HỆ THỐNG (IN + OUT)',

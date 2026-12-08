@@ -11,6 +11,7 @@ export interface LabSettings {
   soundEnabled: boolean;
   autoRotate: boolean;
   hideIdle: boolean;
+  fullscreen: boolean;
   maxDesks: 8 | 12 | 20;
   cameraPreset: Exclude<CameraPreset, 'focus'>;
 }
@@ -27,6 +28,7 @@ const DEFAULT_SETTINGS: LabSettings = {
   soundEnabled: true,
   autoRotate: false,
   hideIdle: false,
+  fullscreen: false,
   maxDesks: 12,
   cameraPreset: 'overview',
 };
@@ -67,6 +69,10 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.hideIdle === 'boolean'
           ? parsed.hideIdle
           : DEFAULT_SETTINGS.hideIdle,
+      fullscreen:
+        typeof parsed.fullscreen === 'boolean'
+          ? parsed.fullscreen
+          : DEFAULT_SETTINGS.fullscreen,
       maxDesks:
         parsed.maxDesks === 8 || parsed.maxDesks === 20 ? parsed.maxDesks : 12,
       cameraPreset:
