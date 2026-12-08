@@ -7,6 +7,7 @@ export interface LabSettings {
   showAllBubbles: boolean;
   showHudPanels: boolean;
   showDrone: boolean;
+  showPets: boolean;
   autoRotate: boolean;
   hideIdle: boolean;
   maxDesks: 8 | 12 | 20;
@@ -21,6 +22,7 @@ const DEFAULT_SETTINGS: LabSettings = {
   showAllBubbles: false,
   showHudPanels: true,
   showDrone: true,
+  showPets: true,
   autoRotate: false,
   hideIdle: false,
   maxDesks: 12,
@@ -47,6 +49,10 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.showDrone === 'boolean'
           ? parsed.showDrone
           : DEFAULT_SETTINGS.showDrone,
+      showPets:
+        typeof parsed.showPets === 'boolean'
+          ? parsed.showPets
+          : DEFAULT_SETTINGS.showPets,
       autoRotate:
         typeof parsed.autoRotate === 'boolean'
           ? parsed.autoRotate

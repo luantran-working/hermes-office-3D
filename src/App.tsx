@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
@@ -8,14 +8,15 @@ import {
   Camera,
   Cpu,
   Eye,
-  EyeOff,
   Languages,
   MessageSquare,
   Moon,
+  PawPrint,
   Plane,
   RefreshCw,
   RotateCw,
   Server,
+  Settings,
   Sun,
 } from 'lucide-react';
 import { CameraPreset, LabSnapshot } from './types/hermes';
@@ -71,12 +72,25 @@ export function App() {
   const [snapshot, setSnapshot] = useState<LabSnapshot>(EMPTY_SNAPSHOT);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>(settings.cameraPreset);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
   const tauriAvailable = isTauriEnv();
   const tr = getTranslations(settings.language);
 
   useEffect(() => {
     saveLabSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [settingsOpen]);
 
   useEffect(() => {
     if (!tauriAvailable) return;
@@ -137,13 +151,17 @@ export function App() {
       } else if (e.key.toLowerCase() === 'h') {
         setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }));
       } else if (e.key === 'Escape') {
+        if (settingsOpen) {
+          setSettingsOpen(false);
+          return;
+        }
         setSelectedAgentId(null);
         handleCameraPreset('overview');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCameraPreset]);
+  }, [handleCameraPreset, settingsOpen]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -191,6 +209,7 @@ export function App() {
           onFocusCron={() => handleCameraPreset('cron')}
           showAllBubbles={settings.showAllBubbles}
           showDrone={settings.showDrone}
+          showPets={settings.showPets}
           autoRotate={settings.autoRotate}
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
@@ -315,7 +334,7 @@ export function App() {
 
             <div className="toolbar-sep" />
 
-            {/* Compact Icon Controls */}
+            {/* Kept directly on Top Bar: Auto-rotate, Theme, Language, Settings */}
             <button
               type="button"
               className={`icon-btn ${settings.autoRotate ? 'active' : ''}`}
@@ -325,31 +344,6 @@ export function App() {
               title={tr.tipAutoRotate}
             >
               <RotateCw size={13} />
-            </button>
-
-            <button
-              type="button"
-              className={`icon-btn ${settings.showDrone ? 'active' : ''}`}
-              onClick={() =>
-                setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))
-              }
-              title={tr.tipDrone}
-            >
-              <Plane size={13} />
-            </button>
-
-            <button
-              type="button"
-              className={`icon-btn ${settings.showAllBubbles ? 'active' : ''}`}
-              onClick={() =>
-                setSettings((prev) => ({
-                  ...prev,
-                  showAllBubbles: !prev.showAllBubbles,
-                }))
-              }
-              title={tr.tipBubbles}
-            >
-              <MessageSquare size={13} />
             </button>
 
             <button
@@ -381,28 +375,124 @@ export function App() {
               {settings.language.toUpperCase()}
             </button>
 
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={handleRefresh}
-              title={tr.tipRefresh}
-            >
-              <RefreshCw size={13} />
-            </button>
+            <div className="settings-anchor" ref={settingsRef}>
+              <button
+                type="button"
+                className={`icon-btn ${settingsOpen ? 'active' : ''}`}
+                onClick={() => setSettingsOpen((v) => !v)}
+                title={tr.tipSettings}
+              >
+                <Settings size={13} />
+              </button>
 
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() =>
-                setSettings((prev) => ({
-                  ...prev,
-                  showHudPanels: !prev.showHudPanels,
-                }))
-              }
-              title={tr.tipToggleHud}
-            >
-              {settings.showHudPanels ? <EyeOff size={13} /> : <Eye size={13} />}
-            </button>
+              {settingsOpen && (
+                <div className="settings-popover">
+                  <div className="settings-title">{tr.settingsTitle}</div>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <Plane size={13} color="#38bdf8" /> {tr.settingDrone}
+                    </span>
+                    <span className={`toggle-pill ${settings.showDrone ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        showAllBubbles: !prev.showAllBubbles,
+                      }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <MessageSquare size={13} color="#818cf8" /> {tr.settingBubbles}
+                    </span>
+                    <span className={`toggle-pill ${settings.showAllBubbles ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showPets: !prev.showPets }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <PawPrint size={13} color="#f59e0b" /> {tr.settingPets}
+                    </span>
+                    <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        showHudPanels: !prev.showHudPanels,
+                      }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <Eye size={13} color="#10b981" /> {tr.settingShowHud}
+                    </span>
+                    <span className={`toggle-pill ${settings.showHudPanels ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      {tr.settingHideIdle}
+                    </span>
+                    <span className={`toggle-pill ${settings.hideIdle ? 'on' : ''}`} />
+                  </button>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span>{tr.settingMaxDesks}</span>
+                    <div className="segmented-group">
+                      {([8, 12, 20] as const).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`seg-btn mono ${settings.maxDesks === n ? 'active' : ''}`}
+                          style={{ padding: '2px 7px', fontSize: '11px' }}
+                          onClick={() =>
+                            setSettings((prev) => ({ ...prev, maxDesks: n }))
+                          }
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'center', width: '100%', marginTop: '2px' }}
+                    onClick={() => {
+                      handleRefresh();
+                      setSettingsOpen(false);
+                    }}
+                  >
+                    <RefreshCw size={12} /> {tr.settingRefreshNow}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

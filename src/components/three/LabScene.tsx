@@ -17,6 +17,7 @@ import {
 } from '../../utils/labLayout';
 import { Language } from '../../utils/i18n';
 import { LabEnvironment } from './LabEnvironment';
+import { LabPets } from './LabPets';
 import { OutdoorEnvironment } from './OutdoorEnvironment';
 import { WorkstationDesk } from './WorkstationDesk';
 import { AgentCharacter } from './AgentCharacter';
@@ -32,6 +33,7 @@ interface LabSceneProps {
   onFocusCron: () => void;
   showAllBubbles: boolean;
   showDrone: boolean;
+  showPets: boolean;
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
@@ -119,6 +121,7 @@ export function LabScene({
   onFocusCron,
   showAllBubbles,
   showDrone,
+  showPets,
   autoRotate,
   hideIdle,
   cameraPreset,
@@ -253,6 +256,8 @@ export function LabScene({
       })}
 
       <DataFlowBeams flows={snapshot.flows} placements={placements} />
+
+      {showPets && <LabPets />}
     </Canvas>
   );
 }

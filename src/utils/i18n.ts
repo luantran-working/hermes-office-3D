@@ -20,6 +20,15 @@ export interface Translations {
   tipRefresh: string;
   tipToggleHud: string;
   tipTokensPill: string;
+  tipSettings: string;
+  settingsTitle: string;
+  settingDrone: string;
+  settingBubbles: string;
+  settingPets: string;
+  settingShowHud: string;
+  settingHideIdle: string;
+  settingMaxDesks: string;
+  settingRefreshNow: string;
 
   // Roster panel
   agentsTitle: (shown: number, total: number) => string;
@@ -138,6 +147,15 @@ const EN: Translations = {
   tipRefresh: 'Refresh telemetry now',
   tipToggleHud: 'Show/hide side panels (H)',
   tipTokensPill: 'Zoom to 3D Token Wallboard (4)',
+  tipSettings: 'Lab display & telemetry settings',
+  settingsTitle: 'Lab Settings',
+  settingDrone: 'Patrol Drone',
+  settingBubbles: 'All Agent Bubbles',
+  settingPets: 'Lab Pets (Cat & Dog)',
+  settingShowHud: 'Side HUD Panels (H)',
+  settingHideIdle: 'Hide Idle Desks',
+  settingMaxDesks: 'Max Workstations',
+  settingRefreshNow: 'Refresh Data Now',
 
   agentsTitle: (shown, total) => `Agents (${shown}/${total})`,
   hideIdle: 'Active',
@@ -248,6 +266,15 @@ const VI: Translations = {
   tipRefresh: 'Làm mới dữ liệu Hermes',
   tipToggleHud: 'Ẩn/hiện bảng điều khiển (H)',
   tipTokensPill: 'Zoom đến Bảng Token 3D (Phím 4)',
+  tipSettings: 'Cài đặt hiển thị phòng Lab',
+  settingsTitle: 'Cài đặt Lab 3D',
+  settingDrone: 'Drone tuần tra',
+  settingBubbles: 'Bong bóng nhân viên',
+  settingPets: 'Pet Mèo & Chó 3D',
+  settingShowHud: 'Hiện bảng 2 bên (H)',
+  settingHideIdle: 'Ẩn bàn đang nghỉ',
+  settingMaxDesks: 'Số bàn tối đa',
+  settingRefreshNow: 'Làm mới dữ liệu ngay',
 
   agentsTitle: (shown, total) => `Nhân viên (${shown}/${total})`,
   hideIdle: 'Đang chạy',
