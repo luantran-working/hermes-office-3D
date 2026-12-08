@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Cpu, EyeOff, Users, Wrench } from 'lucide-react';
 import { AgentNode } from '../../types/hermes';
+import { getTranslations, Language } from '../../utils/i18n';
 import { formatCompactTokens, formatRelativeTime, getStatusMeta } from '../../utils/labLayout';
 
 interface AgentRosterPanelProps {
@@ -8,6 +9,7 @@ interface AgentRosterPanelProps {
   selectedAgentId: string | null;
   maxDesks: 8 | 12 | 20;
   hideIdle: boolean;
+  lang: Language;
   onChangeMaxDesks: (n: 8 | 12 | 20) => void;
   onToggleHideIdle: () => void;
   onSelectAgent: (id: string) => void;
@@ -20,12 +22,14 @@ export function AgentRosterPanel({
   selectedAgentId,
   maxDesks,
   hideIdle,
+  lang,
   onChangeMaxDesks,
   onToggleHideIdle,
   onSelectAgent,
 }: AgentRosterPanelProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
+  const tr = getTranslations(lang);
 
   const filteredAgents = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,7 +53,7 @@ export function AgentRosterPanel({
       <div className="panel-header" style={{ gap: '6px' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
           <Users size={14} color="#0ea5e9" />
-          Nhân viên ({filteredAgents.length}/{agents.length})
+          {tr.agentsTitle(filteredAgents.length, agents.length)}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <button
@@ -57,9 +61,9 @@ export function AgentRosterPanel({
             className={`btn ${hideIdle ? 'active' : ''}`}
             style={{ padding: '2px 6px', fontSize: '10px' }}
             onClick={onToggleHideIdle}
-            title="Ẩn các bàn đang nghỉ trong phòng 3D"
+            title={tr.tipHideIdle}
           >
-            <EyeOff size={10} /> Ẩn nghỉ
+            <EyeOff size={10} /> {tr.hideIdle}
           </button>
           <button
             type="button"
@@ -69,9 +73,9 @@ export function AgentRosterPanel({
               const next = maxDesks === 8 ? 12 : maxDesks === 12 ? 20 : 8;
               onChangeMaxDesks(next);
             }}
-            title="Đổi số bàn tối đa (8 / 12 / 20)"
+            title={tr.tipMaxDesks}
           >
-            {maxDesks} bàn
+            {tr.desksUnit(maxDesks)}
           </button>
         </div>
       </div>
@@ -81,16 +85,16 @@ export function AgentRosterPanel({
         <input
           type="text"
           className="search-box"
-          placeholder="Tìm tên, model, kênh..."
+          placeholder={tr.searchAgents}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <div style={{ display: 'flex', gap: '5px' }}>
           {(
             [
-              ['all', 'Tất cả'],
-              ['active', 'Đang chạy'],
-              ['idle', 'Chờ / Xong'],
+              ['all', tr.filterAll],
+              ['active', tr.filterActive],
+              ['idle', tr.filterIdle],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -109,11 +113,11 @@ export function AgentRosterPanel({
       <div className="scroll-area">
         {filteredAgents.length === 0 ? (
           <div style={{ padding: '18px 12px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
-            Không tìm thấy agent phù hợp.
+            {tr.noMatchingAgents}
           </div>
         ) : (
           filteredAgents.map((agent) => {
-            const meta = getStatusMeta(agent.status);
+            const meta = getStatusMeta(agent.status, lang);
             const isSelected = agent.id === selectedAgentId;
             return (
               <button
@@ -153,7 +157,7 @@ export function AgentRosterPanel({
                   <span className="mono" style={{ fontSize: '10px' }}>
                     {agent.channel} · {agent.model.split('/').pop()}
                   </span>
-                  <span>{formatRelativeTime(agent.last_activity_at)}</span>
+                  <span>{formatRelativeTime(agent.last_activity_at, lang)}</span>
                 </div>
 
                 <div className="agent-card-thought">

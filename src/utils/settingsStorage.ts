@@ -1,6 +1,8 @@
 import { CameraPreset, ThemeMode } from '../types/hermes';
+import { Language } from './i18n';
 
 export interface LabSettings {
+  language: Language;
   theme: ThemeMode;
   showAllBubbles: boolean;
   showHudPanels: boolean;
@@ -14,6 +16,7 @@ export interface LabSettings {
 const STORAGE_KEY = 'hermes-labs:settings:v1';
 
 const DEFAULT_SETTINGS: LabSettings = {
+  language: 'en',
   theme: 'dark',
   showAllBubbles: false,
   showHudPanels: true,
@@ -30,6 +33,7 @@ export function loadLabSettings(): LabSettings {
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<LabSettings>;
     return {
+      language: parsed.language === 'vi' ? 'vi' : 'en',
       theme: parsed.theme === 'light' ? 'light' : 'dark',
       showAllBubbles:
         typeof parsed.showAllBubbles === 'boolean'

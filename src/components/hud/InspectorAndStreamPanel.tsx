@@ -21,6 +21,7 @@ import {
   ProcessInfo,
   SystemStats,
 } from '../../types/hermes';
+import { getTranslations, Language } from '../../utils/i18n';
 import {
   formatCompactTokens,
   formatRelativeTime,
@@ -36,6 +37,7 @@ interface InspectorAndStreamPanelProps {
   kanbanTasks: KanbanTask[];
   cronJobs: CronJobInfo[];
   stats: SystemStats;
+  lang: Language;
   onClearSelection: () => void;
   onFocusTelemetryBoard: () => void;
   onFocusCronStation: () => void;
@@ -51,6 +53,7 @@ export function InspectorAndStreamPanel({
   kanbanTasks,
   cronJobs,
   stats,
+  lang,
   onClearSelection,
   onFocusTelemetryBoard,
   onFocusCronStation,
@@ -62,6 +65,7 @@ export function InspectorAndStreamPanel({
   const [procStdout, setProcStdout] = useState<{ sessionId: string; content: string } | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
+  const tr = getTranslations(lang);
   const activeTab = !selectedAgent && tab === 'inspector' ? 'telemetry' : tab;
 
   const filteredEvents = events.filter((ev) => {
@@ -93,8 +97,8 @@ export function InspectorAndStreamPanel({
 
   const handleOpenDir = (path: string) => {
     invoke('open_directory', { path })
-      .then(() => setActionMsg(`Đã mở: ${path}`))
-      .catch((e) => setActionMsg(`Lỗi mở thư mục: ${String(e)}`));
+      .then(() => setActionMsg(`Opened: ${path}`))
+      .catch((e) => setActionMsg(`Error: ${String(e)}`));
   };
 
   const handleViewProcLog = (sessionId: string) => {
@@ -110,10 +114,10 @@ export function InspectorAndStreamPanel({
   const handleKillProc = (pid: number) => {
     invoke('kill_process', { pid })
       .then(() => {
-        setActionMsg(`Đã dừng PID ${pid}`);
+        setActionMsg(`Stopped PID ${pid}`);
         onRefresh();
       })
-      .catch((e) => setActionMsg(`Không thể dừng PID ${pid}: ${String(e)}`));
+      .catch((e) => setActionMsg(`Failed PID ${pid}: ${String(e)}`));
   };
 
   return (
@@ -130,7 +134,7 @@ export function InspectorAndStreamPanel({
               style={{ padding: '4px 7px', fontSize: '11px' }}
               onClick={() => setTab('inspector')}
             >
-              <Bot size={12} /> Luồng
+              <Bot size={12} /> {tr.tabFlow}
             </button>
           )}
           <button
@@ -139,7 +143,7 @@ export function InspectorAndStreamPanel({
             style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('telemetry')}
           >
-            <Cpu size={12} /> Token
+            <Cpu size={12} /> {tr.tabTokens}
           </button>
           <button
             type="button"
@@ -147,7 +151,7 @@ export function InspectorAndStreamPanel({
             style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('board')}
           >
-            <CalendarClock size={12} /> Kanban/Cron
+            <CalendarClock size={12} /> {tr.tabBoard}
           </button>
           <button
             type="button"
@@ -155,7 +159,7 @@ export function InspectorAndStreamPanel({
             style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('stream')}
           >
-            <Activity size={12} /> Logs
+            <Activity size={12} /> {tr.tabLogs}
             {errors.length > 0 && (
               <span style={{ color: '#ef4444', fontWeight: 700 }}>({errors.length}!)</span>
             )}
@@ -166,7 +170,7 @@ export function InspectorAndStreamPanel({
             style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('procs')}
           >
-            <Terminal size={12} /> Procs ({processes.length})
+            <Terminal size={12} /> {tr.tabProcs} ({processes.length})
           </button>
         </div>
 
@@ -176,7 +180,7 @@ export function InspectorAndStreamPanel({
             className="btn"
             style={{ padding: '4px 6px' }}
             onClick={onClearSelection}
-            title="Bỏ chọn agent (Esc)"
+            title={tr.tipClearSelection}
           >
             <X size={12} />
           </button>
@@ -217,12 +221,12 @@ export function InspectorAndStreamPanel({
                 <span
                   className="pill"
                   style={{
-                    color: getStatusMeta(selectedAgent.status).color,
-                    background: getStatusMeta(selectedAgent.status).badgeBg,
+                    color: getStatusMeta(selectedAgent.status, lang).color,
+                    background: getStatusMeta(selectedAgent.status, lang).badgeBg,
                     borderColor: 'transparent',
                   }}
                 >
-                  {getStatusMeta(selectedAgent.status).label}
+                  {getStatusMeta(selectedAgent.status, lang).label}
                 </span>
               </div>
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -242,7 +246,7 @@ export function InspectorAndStreamPanel({
                     style={{ fontSize: '11px', padding: '4px 8px' }}
                     onClick={() => handleOpenDir(selectedAgent.cwd!)}
                   >
-                    <FolderOpen size={12} color="#38bdf8" /> Mở thư mục làm việc
+                    <FolderOpen size={12} color="#38bdf8" /> {tr.openWorkingDir}
                   </button>
                 </div>
               )}
@@ -258,7 +262,7 @@ export function InspectorAndStreamPanel({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#ef4444', fontWeight: 700, fontSize: '11px' }}>
-                  <AlertTriangle size={12} /> CẢNH BÁO LỖI GẦN NHẤT
+                  <AlertTriangle size={12} /> {tr.recentErrorAlert}
                 </div>
                 <div className="mono" style={{ fontSize: '10.5px', marginTop: '4px', lineHeight: 1.35 }}>
                   {selectedAgent.last_error}
@@ -275,28 +279,28 @@ export function InspectorAndStreamPanel({
               }}
             >
               <div className="event-row" style={{ margin: 0 }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Model</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{tr.labelModel}</div>
                 <div className="mono" style={{ fontSize: '11px', fontWeight: 600, marginTop: '2px' }}>
                   {selectedAgent.model}
                 </div>
               </div>
               <div className="event-row" style={{ margin: 0 }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Vai trò / Kênh</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{tr.labelRoleChannel}</div>
                 <div style={{ fontSize: '11px', fontWeight: 600, marginTop: '2px' }}>
                   {selectedAgent.role} ({selectedAgent.channel})
                 </div>
               </div>
               <div className="event-row" style={{ margin: 0 }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Tokens (In / Out)</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{tr.labelTokensInOut}</div>
                 <div className="mono" style={{ fontSize: '11px', fontWeight: 600, marginTop: '2px' }}>
                   {formatCompactTokens(selectedAgent.input_tokens)} /{' '}
                   {formatCompactTokens(selectedAgent.output_tokens)}
                 </div>
               </div>
               <div className="event-row" style={{ margin: 0 }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Hoạt động cuối</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{tr.labelLastActivity}</div>
                 <div style={{ fontSize: '11px', fontWeight: 600, marginTop: '2px' }}>
-                  {formatRelativeTime(selectedAgent.last_activity_at)}
+                  {formatRelativeTime(selectedAgent.last_activity_at, lang)}
                 </div>
               </div>
             </div>
@@ -314,7 +318,7 @@ export function InspectorAndStreamPanel({
                     gap: '5px',
                   }}
                 >
-                  <Terminal size={12} /> Tiến trình đang chạy
+                  <Terminal size={12} /> {tr.runningProcesses}
                 </div>
                 {selectedAgent.active_processes.map((proc) => (
                   <div key={proc.session_id} className="event-row">
@@ -329,7 +333,7 @@ export function InspectorAndStreamPanel({
                           style={{ padding: '3px 7px', fontSize: '10px' }}
                           onClick={() => handleViewProcLog(proc.session_id)}
                         >
-                          Xem stdout
+                          {tr.viewStdout}
                         </button>
                       )}
                       {proc.cwd && (
@@ -339,7 +343,7 @@ export function InspectorAndStreamPanel({
                           style={{ padding: '3px 7px', fontSize: '10px' }}
                           onClick={() => handleOpenDir(proc.cwd)}
                         >
-                          Mở folder
+                          {tr.openFolder}
                         </button>
                       )}
                       <button
@@ -348,7 +352,7 @@ export function InspectorAndStreamPanel({
                         style={{ padding: '3px 7px', fontSize: '10px', color: '#ef4444' }}
                         onClick={() => handleKillProc(proc.pid)}
                       >
-                        <Square size={10} /> Dừng PID
+                        <Square size={10} /> {tr.stopPid}
                       </button>
                     </div>
                   </div>
@@ -367,11 +371,11 @@ export function InspectorAndStreamPanel({
                 gap: '5px',
               }}
             >
-              <Layers size={12} color="#0ea5e9" /> Luồng thực thi gần nhất
+              <Layers size={12} color="#0ea5e9" /> {tr.recentExecutionFlow}
             </div>
             {selectedAgent.recent_steps.length === 0 ? (
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Chưa ghi nhận bước thực thi chi tiết.
+                {tr.noStepsYet}
               </div>
             ) : (
               selectedAgent.recent_steps.map((step) => (
@@ -389,7 +393,7 @@ export function InspectorAndStreamPanel({
                       {step.role.toUpperCase()}
                       {step.tool_name ? ` → ${step.tool_name}` : ''}
                     </span>
-                    <span>{formatRelativeTime(step.timestamp)}</span>
+                    <span>{formatRelativeTime(step.timestamp, lang)}</span>
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-soft)', marginTop: '2px', lineHeight: 1.35 }}>
                     {step.preview}
@@ -403,7 +407,7 @@ export function InspectorAndStreamPanel({
             <div className="event-row" style={{ padding: '12px', marginBottom: '10px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  TỔNG TOKENS HỆ THỐNG (THẬT)
+                  {tr.systemTotalTokens}
                 </span>
                 <button
                   type="button"
@@ -411,7 +415,7 @@ export function InspectorAndStreamPanel({
                   style={{ padding: '3px 8px', fontSize: '10.5px' }}
                   onClick={onFocusTelemetryBoard}
                 >
-                  Zoom bảng 3D
+                  {tr.zoom3dBoard}
                 </button>
               </div>
               <div
@@ -436,7 +440,7 @@ export function InspectorAndStreamPanel({
               }}
             >
               <div className="event-row" style={{ margin: 0 }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>24h qua</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{tr.last24h}</div>
                 <div className="mono" style={{ fontSize: '12px', fontWeight: 700, color: '#10b981', marginTop: '2px' }}>
                   {formatCompactTokens(stats.today_tokens)} tok
                 </div>
@@ -445,7 +449,7 @@ export function InspectorAndStreamPanel({
                 </div>
               </div>
               <div className="event-row" style={{ margin: 0 }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Tổng phiên / Lệnh</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{tr.totalSessionsTools}</div>
                 <div className="mono" style={{ fontSize: '12px', fontWeight: 700, marginTop: '2px' }}>
                   {stats.total_sessions} sessions
                 </div>
@@ -457,7 +461,7 @@ export function InspectorAndStreamPanel({
 
             <div className="event-row" style={{ padding: '10px 12px', marginBottom: '10px' }}>
               <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>
-                TOKEN THEO AGENT GẦN NHẤT
+                {tr.tokensByRecentAgent}
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: '5px', height: '64px' }}>
                 {topAgents.map((ag) => {
@@ -484,10 +488,10 @@ export function InspectorAndStreamPanel({
             </div>
 
             <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-soft)', marginBottom: '6px' }}>
-              PHÂN BỔ THEO MODEL (STATE.DB)
+              {tr.modelDistribution}
             </div>
             {stats.model_breakdown.length === 0 ? (
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Chưa có dữ liệu model.</div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{tr.noModelData}</div>
             ) : (
               stats.model_breakdown.map((m) => (
                 <div key={m.model} className="event-row">
@@ -511,7 +515,7 @@ export function InspectorAndStreamPanel({
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
               <span style={{ fontSize: '11px', fontWeight: 700, color: '#10b981' }}>
-                CRON DISPATCH ({cronJobs.length})
+                {tr.cronDispatch(cronJobs.length)}
               </span>
               <button
                 type="button"
@@ -519,11 +523,11 @@ export function InspectorAndStreamPanel({
                 style={{ padding: '2px 7px', fontSize: '10px' }}
                 onClick={onFocusCronStation}
               >
-                Zoom trạm Cron
+                {tr.zoomCronStation}
               </button>
             </div>
             {cronJobs.length === 0 ? (
-              <div className="event-row" style={{ color: 'var(--text-muted)' }}>Không có cron job nào.</div>
+              <div className="event-row" style={{ color: 'var(--text-muted)' }}>{tr.noCronJobs}</div>
             ) : (
               cronJobs.map((job) => (
                 <div key={job.id} className="event-row">
@@ -544,10 +548,10 @@ export function InspectorAndStreamPanel({
             )}
 
             <div style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', margin: '12px 0 6px' }}>
-              KANBAN.DB TASKS ({kanbanTasks.length})
+              {tr.kanbanTasks(kanbanTasks.length)}
             </div>
             {kanbanTasks.length === 0 ? (
-              <div className="event-row" style={{ color: 'var(--text-muted)' }}>Chưa có task trong kanban.db.</div>
+              <div className="event-row" style={{ color: 'var(--text-muted)' }}>{tr.noKanbanTasks}</div>
             ) : (
               kanbanTasks.slice(0, 12).map((task) => (
                 <div key={task.id} className="event-row">
@@ -584,7 +588,7 @@ export function InspectorAndStreamPanel({
           <div>
             {processes.length === 0 ? (
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
-                Không có background process nào trong processes.json.
+                {tr.noProcesses}
               </div>
             ) : (
               processes.map((proc) => (
@@ -593,7 +597,7 @@ export function InspectorAndStreamPanel({
                     <span className="mono" style={{ color: '#10b981', fontWeight: 600 }}>
                       PID {proc.pid}
                     </span>
-                    <span>{formatRelativeTime(proc.started_at)}</span>
+                    <span>{formatRelativeTime(proc.started_at, lang)}</span>
                   </div>
                   <div className="mono" style={{ fontSize: '11px', wordBreak: 'break-all' }}>
                     {proc.command}
@@ -611,7 +615,7 @@ export function InspectorAndStreamPanel({
                         style={{ padding: '3px 7px', fontSize: '10px' }}
                         onClick={() => handleViewProcLog(proc.session_id)}
                       >
-                        <Terminal size={10} /> {procStdout?.sessionId === proc.session_id ? 'Ẩn stdout' : 'Xem stdout'}
+                        <Terminal size={10} /> {procStdout?.sessionId === proc.session_id ? tr.hideStdout : tr.viewStdout}
                       </button>
                     )}
                     {proc.cwd && (
@@ -621,7 +625,7 @@ export function InspectorAndStreamPanel({
                         style={{ padding: '3px 7px', fontSize: '10px' }}
                         onClick={() => handleOpenDir(proc.cwd)}
                       >
-                        <FolderOpen size={10} /> Mở thư mục
+                        <FolderOpen size={10} /> {tr.openFolder}
                       </button>
                     )}
                     <button
@@ -630,7 +634,7 @@ export function InspectorAndStreamPanel({
                       style={{ padding: '3px 7px', fontSize: '10px', color: '#ef4444' }}
                       onClick={() => handleKillProc(proc.pid)}
                     >
-                      <Square size={10} /> Dừng PID
+                      <Square size={10} /> {tr.stopPid}
                     </button>
                   </div>
                   {procStdout?.sessionId === proc.session_id && (
@@ -685,7 +689,7 @@ export function InspectorAndStreamPanel({
             <input
               type="text"
               className="search-box"
-              placeholder="Lọc theo tool, session..."
+              placeholder={tr.filterLogsPlaceholder}
               value={logQuery}
               onChange={(e) => setLogQuery(e.target.value)}
               style={{ marginBottom: '8px' }}
@@ -693,7 +697,7 @@ export function InspectorAndStreamPanel({
             {logMode === 'errors' ? (
               filteredErrors.length === 0 ? (
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
-                  Không có cảnh báo lỗi nào khớp bộ lọc.
+                  {tr.noMatchingErrors}
                 </div>
               ) : (
                 filteredErrors.map((er, idx) => (
@@ -719,7 +723,7 @@ export function InspectorAndStreamPanel({
               )
             ) : filteredEvents.length === 0 ? (
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
-                Không có log khớp bộ lọc.
+                {tr.noMatchingLogs}
               </div>
             ) : (
               filteredEvents.map((ev, idx) => {

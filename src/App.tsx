@@ -9,10 +9,10 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  Languages,
   MessageSquare,
   Moon,
   Plane,
-  Radio,
   RefreshCw,
   RotateCw,
   Server,
@@ -22,6 +22,7 @@ import { CameraPreset, LabSnapshot } from './types/hermes';
 import { LabScene } from './components/three/LabScene';
 import { AgentRosterPanel } from './components/hud/AgentRosterPanel';
 import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPanel';
+import { getTranslations } from './utils/i18n';
 import { formatCompactTokens } from './utils/labLayout';
 import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
 
@@ -30,7 +31,7 @@ function isTauriEnv(): boolean {
 }
 
 const EMPTY_SNAPSHOT: LabSnapshot = {
-  hermes_home: 'Đang kết nối Hermes cục bộ...',
+  hermes_home: 'Connecting to local Hermes...',
   hermes_found: false,
   gateway: {
     running: false,
@@ -69,13 +70,12 @@ export function App() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>(settings.cameraPreset);
   const tauriAvailable = isTauriEnv();
+  const tr = getTranslations(settings.language);
 
-  // Persist user settings to localStorage whenever updated
   useEffect(() => {
     saveLabSettings(settings);
   }, [settings]);
 
-  // Sync maxDesks setting to Rust poller & subscribe to live telemetry
   useEffect(() => {
     if (!tauriAvailable) return;
 
@@ -107,7 +107,6 @@ export function App() {
     setSettings((prev) => ({ ...prev, cameraPreset: preset }));
   }, []);
 
-  // Global keyboard shortcuts (1-5 camera presets, T theme, Space autoRotate, H HUD, Esc clear)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -178,6 +177,7 @@ export function App() {
         <LabScene
           snapshot={snapshot}
           theme={settings.theme}
+          lang={settings.language}
           selectedAgentId={selectedAgentId}
           onSelectAgent={handleSelectAgent}
           onFocusTelemetry={() => handleCameraPreset('telemetry')}
@@ -192,182 +192,189 @@ export function App() {
 
       {/* Glassmorphic Telemetry HUD */}
       <div className="hud-layer">
-        {/* Top Bar */}
+        {/* Compact Single-Row Top Bar */}
         <div className="glass-panel top-bar">
           <div className="brand-group">
-            <div className="brand-badge">
-              <Boxes size={18} />
+            <div className="brand-badge" title={snapshot.hermes_home}>
+              <Boxes size={15} />
             </div>
-            <div style={{ minWidth: 0 }}>
-              <div className="brand-title">
-                HERMES LABS 3D
-                <span
-                  className="pill"
-                  style={{
-                    color: snapshot.gateway.running ? '#10b981' : '#64748b',
-                    borderColor: snapshot.gateway.running
-                      ? 'rgba(16, 185, 129, 0.35)'
-                      : 'var(--panel-border)',
-                  }}
-                >
-                  <span
-                    className={`status-dot ${snapshot.gateway.running ? 'pulse' : ''}`}
-                    style={{
-                      background: snapshot.gateway.running ? '#10b981' : '#64748b',
-                    }}
-                  />
-                  Gateway {snapshot.gateway.running ? 'ONLINE' : 'OFFLINE'}
-                  {snapshot.gateway.version ? ` v${snapshot.gateway.version}` : ''}
-                </span>
-                <span
-                  className="pill"
-                  style={{
-                    color: tauriAvailable ? '#0ea5e9' : '#f59e0b',
-                    borderColor: tauriAvailable
-                      ? 'rgba(14, 165, 233, 0.35)'
-                      : 'rgba(245, 158, 11, 0.35)',
-                  }}
-                >
-                  <Radio size={11} />
-                  {tauriAvailable ? 'LIVE HERMES' : 'CHƯA KẾT NỐI TAURI'}
-                </span>
-                <button
-                  type="button"
-                  className="pill"
-                  style={{ cursor: 'pointer', color: '#0ea5e9', borderColor: 'rgba(14,165,233,0.35)' }}
-                  onClick={() => handleCameraPreset('telemetry')}
-                  title="Zoom đến Bảng Token & KPI 3D (Phím 4)"
-                >
-                  <Cpu size={12} />
-                  <span className="mono">{formatCompactTokens(systemTotalTokens)} tok</span>
-                </button>
-                {errorAgentCount > 0 && (
-                  <span
-                    className="pill"
-                    style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.4)' }}
-                    title="Số agent có cảnh báo lỗi trong errors.log"
-                  >
-                    <AlertTriangle size={12} />
-                    {errorAgentCount} lỗi
-                  </span>
-                )}
-              </div>
-              <div className="brand-sub mono">{snapshot.hermes_home}</div>
-            </div>
+            <span className="brand-title">HERMES LABS</span>
+
+            <span
+              className="pill"
+              title={`${tauriAvailable ? 'Live Hermes' : tr.notConnected} · ${snapshot.hermes_home}`}
+              style={{
+                color: snapshot.gateway.running ? '#10b981' : '#64748b',
+                borderColor: snapshot.gateway.running
+                  ? 'rgba(16, 185, 129, 0.35)'
+                  : 'var(--panel-border)',
+              }}
+            >
+              <span
+                className={`status-dot ${snapshot.gateway.running ? 'pulse' : ''}`}
+                style={{
+                  background: snapshot.gateway.running ? '#10b981' : '#64748b',
+                }}
+              />
+              {tauriAvailable
+                ? `${snapshot.gateway.running ? tr.online : tr.offline}${snapshot.gateway.version ? ` v${snapshot.gateway.version}` : ''}`
+                : tr.notConnected}
+            </span>
+
+            <button
+              type="button"
+              className="pill mono"
+              style={{ cursor: 'pointer', color: '#0ea5e9', borderColor: 'rgba(14,165,233,0.35)' }}
+              onClick={() => handleCameraPreset('telemetry')}
+              title={tr.tipTokensPill}
+            >
+              <Cpu size={11} />
+              {formatCompactTokens(systemTotalTokens)}
+            </button>
+
+            {errorAgentCount > 0 && (
+              <span
+                className="pill"
+                style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.4)' }}
+              >
+                <AlertTriangle size={11} />
+                {tr.errorsCount(errorAgentCount)}
+              </span>
+            )}
           </div>
 
           <div className="hud-actions">
-            <button
-              type="button"
-              className={`btn ${cameraPreset === 'overview' ? 'active' : ''}`}
-              onClick={() => handleCameraPreset('overview')}
-              title="Phím 1"
-            >
-              <Camera size={13} /> Toàn cảnh
-            </button>
-            <button
-              type="button"
-              className={`btn ${cameraPreset === 'top' ? 'active' : ''}`}
-              onClick={() => handleCameraPreset('top')}
-              title="Phím 2"
-            >
-              Mặt bằng
-            </button>
-            <button
-              type="button"
-              className={`btn ${cameraPreset === 'core' ? 'active' : ''}`}
-              onClick={() => handleCameraPreset('core')}
-              title="Phím 3"
-            >
-              <Server size={13} /> Core
-            </button>
-            <button
-              type="button"
-              className={`btn ${cameraPreset === 'telemetry' ? 'active' : ''}`}
-              onClick={() => handleCameraPreset('telemetry')}
-              title="Phím 4"
-            >
-              <Cpu size={13} /> Token 3D
-            </button>
-            <button
-              type="button"
-              className={`btn ${cameraPreset === 'cron' ? 'active' : ''}`}
-              onClick={() => handleCameraPreset('cron')}
-              title="Phím 5"
-            >
-              <CalendarClock size={13} /> Cron 3D
-            </button>
+            {/* Segmented Camera Views */}
+            <div className="segmented-group">
+              <button
+                type="button"
+                className={`seg-btn ${cameraPreset === 'overview' ? 'active' : ''}`}
+                onClick={() => handleCameraPreset('overview')}
+                title="1"
+              >
+                <Camera size={12} /> {tr.camOverview}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${cameraPreset === 'top' ? 'active' : ''}`}
+                onClick={() => handleCameraPreset('top')}
+                title="2"
+              >
+                {tr.camTop}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${cameraPreset === 'core' ? 'active' : ''}`}
+                onClick={() => handleCameraPreset('core')}
+                title="3"
+              >
+                <Server size={12} /> {tr.camCore}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${cameraPreset === 'telemetry' ? 'active' : ''}`}
+                onClick={() => handleCameraPreset('telemetry')}
+                title="4"
+              >
+                <Cpu size={12} /> {tr.camTokens}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${cameraPreset === 'cron' ? 'active' : ''}`}
+                onClick={() => handleCameraPreset('cron')}
+                title="5"
+              >
+                <CalendarClock size={12} /> {tr.camCron}
+              </button>
+            </div>
 
+            <div className="toolbar-sep" />
+
+            {/* Compact Icon Controls */}
             <button
               type="button"
-              className={`btn ${settings.autoRotate ? 'active' : ''}`}
+              className={`icon-btn ${settings.autoRotate ? 'active' : ''}`}
               onClick={() =>
                 setSettings((prev) => ({ ...prev, autoRotate: !prev.autoRotate }))
               }
-              title="Tự động xoay camera (Space)"
+              title={tr.tipAutoRotate}
             >
               <RotateCw size={13} />
             </button>
 
             <button
               type="button"
-              className={`btn ${settings.showDrone ? 'active' : ''}`}
+              className={`icon-btn ${settings.showDrone ? 'active' : ''}`}
               onClick={() =>
                 setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))
               }
-              title="Bật/tắt Drone tuần tra"
+              title={tr.tipDrone}
             >
               <Plane size={13} />
             </button>
 
             <button
               type="button"
-              className={`btn ${settings.showAllBubbles ? 'active' : ''}`}
+              className={`icon-btn ${settings.showAllBubbles ? 'active' : ''}`}
               onClick={() =>
                 setSettings((prev) => ({
                   ...prev,
                   showAllBubbles: !prev.showAllBubbles,
                 }))
               }
-              title="Hiện bong bóng trạng thái trên đầu mọi nhân viên"
+              title={tr.tipBubbles}
             >
               <MessageSquare size={13} />
             </button>
 
             <button
               type="button"
-              className="btn"
+              className="icon-btn"
               onClick={() =>
                 setSettings((prev) => ({
                   ...prev,
                   theme: prev.theme === 'dark' ? 'light' : 'dark',
                 }))
               }
-              title="Đổi Sáng / Tối (Phím T)"
+              title={settings.theme === 'dark' ? tr.tipThemeLight : tr.tipThemeDark}
             >
               {settings.theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-              {settings.theme === 'dark' ? 'Sáng' : 'Tối'}
             </button>
 
             <button
               type="button"
-              className="btn"
+              className="icon-btn mono"
+              onClick={() =>
+                setSettings((prev) => ({
+                  ...prev,
+                  language: prev.language === 'en' ? 'vi' : 'en',
+                }))
+              }
+              title={tr.tipLanguage}
+            >
+              <Languages size={12} />
+              {settings.language.toUpperCase()}
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
               onClick={handleRefresh}
-              title="Làm mới dữ liệu Hermes"
+              title={tr.tipRefresh}
             >
               <RefreshCw size={13} />
             </button>
 
             <button
               type="button"
-              className="btn"
+              className="icon-btn"
               onClick={() =>
                 setSettings((prev) => ({
                   ...prev,
                   showHudPanels: !prev.showHudPanels,
                 }))
               }
-              title="Ẩn/hiện bảng điều khiển (Phím H)"
+              title={tr.tipToggleHud}
             >
               {settings.showHudPanels ? <EyeOff size={13} /> : <Eye size={13} />}
             </button>
@@ -383,6 +390,7 @@ export function App() {
                 selectedAgentId={selectedAgentId}
                 maxDesks={settings.maxDesks}
                 hideIdle={settings.hideIdle}
+                lang={settings.language}
                 onChangeMaxDesks={(n) =>
                   setSettings((prev) => ({ ...prev, maxDesks: n }))
                 }
@@ -403,6 +411,7 @@ export function App() {
                 kanbanTasks={snapshot.kanban_tasks}
                 cronJobs={snapshot.cron_jobs}
                 stats={snapshot.stats}
+                lang={settings.language}
                 onClearSelection={() => {
                   setSelectedAgentId(null);
                   handleCameraPreset('overview');
@@ -421,31 +430,31 @@ export function App() {
         <div className="glass-panel bottom-bar">
           <div className="stats-row">
             <span className="stat-item">
-              Nhân viên: <strong>{snapshot.agents.length}</strong>
+              {tr.statAgents}: <strong>{snapshot.agents.length}</strong>
             </span>
             <span className="stat-item">
-              Đang chạy: <strong style={{ color: '#0ea5e9' }}>{activeCount}</strong>
+              {tr.statActive}: <strong style={{ color: '#0ea5e9' }}>{activeCount}</strong>
             </span>
             <span className="stat-item">
-              Kanban: <strong style={{ color: '#818cf8' }}>{snapshot.kanban_tasks.length}</strong>
+              {tr.statKanban}: <strong style={{ color: '#818cf8' }}>{snapshot.kanban_tasks.length}</strong>
             </span>
             <span className="stat-item">
-              Cron: <strong style={{ color: '#10b981' }}>{snapshot.cron_jobs.length}</strong>
+              {tr.statCron}: <strong style={{ color: '#10b981' }}>{snapshot.cron_jobs.length}</strong>
             </span>
             <span className="stat-item">
-              Tool calls:{' '}
+              {tr.statTools}:{' '}
               <strong style={{ color: '#f59e0b' }}>
                 {snapshot.stats.total_tool_calls.toLocaleString('en-US')}
               </strong>
             </span>
             <span className="stat-item">
-              Tổng Tokens:{' '}
+              {tr.statTotalTokens}:{' '}
               <strong className="mono">{formatCompactTokens(systemTotalTokens)}</strong>
             </span>
           </div>
 
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Phím tắt: 1-5 Đổi góc · T Sáng/Tối · Space Tự xoay · H Ẩn HUD · Esc Thoát chọn
+            {tr.shortcutsHint}
           </div>
         </div>
       </div>

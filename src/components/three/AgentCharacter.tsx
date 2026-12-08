@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { AgentNode } from '../../types/hermes';
+import { Language } from '../../utils/i18n';
 import { DeskPlacement, getChannelPalette, getStatusMeta } from '../../utils/labLayout';
 
 interface AgentCharacterProps {
@@ -10,6 +11,7 @@ interface AgentCharacterProps {
   placement: DeskPlacement;
   selected: boolean;
   showBubble: boolean;
+  lang: Language;
   onSelect: (id: string) => void;
 }
 
@@ -18,6 +20,7 @@ export function AgentCharacter({
   placement,
   selected,
   showBubble,
+  lang,
   onSelect,
 }: AgentCharacterProps) {
   const torsoRef = useRef<THREE.Group>(null);
@@ -29,7 +32,7 @@ export function AgentCharacter({
   const thinkingOrbitRef = useRef<THREE.Group>(null);
 
   const palette = getChannelPalette(agent.channel);
-  const statusMeta = getStatusMeta(agent.status);
+  const statusMeta = getStatusMeta(agent.status, lang);
   const seed = agent.id.charCodeAt(0) + agent.id.charCodeAt(agent.id.length - 1);
 
   useFrame(({ clock }) => {

@@ -1,4 +1,5 @@
 import { AgentNode, AgentStatus } from '../types/hermes';
+import { getTranslations, Language } from './i18n';
 
 export interface DeskPlacement {
   position: [number, number, number];
@@ -57,39 +58,40 @@ export function getDeskSlot(index: number): DeskPlacement {
   };
 }
 
-export function getStatusMeta(status: AgentStatus | string): {
+export function getStatusMeta(status: AgentStatus | string, lang: Language = 'en'): {
   color: string;
   emissive: string;
   label: string;
   badgeBg: string;
 } {
+  const t = getTranslations(lang);
   switch (status) {
     case 'thinking':
       return {
         color: '#38bdf8',
         emissive: '#0284c7',
-        label: 'Suy nghĩ / LLM',
+        label: t.statusThinking,
         badgeBg: 'rgba(56, 189, 248, 0.18)',
       };
     case 'tool_use':
       return {
         color: '#f59e0b',
         emissive: '#d97706',
-        label: 'Chạy Tool',
+        label: t.statusToolUse,
         badgeBg: 'rgba(245, 158, 11, 0.18)',
       };
     case 'working':
       return {
         color: '#10b981',
         emissive: '#059669',
-        label: 'Đang xử lý',
+        label: t.statusWorking,
         badgeBg: 'rgba(16, 185, 129, 0.18)',
       };
     case 'completed':
       return {
         color: '#818cf8',
         emissive: '#4f46e5',
-        label: 'Hoàn tất',
+        label: t.statusCompleted,
         badgeBg: 'rgba(129, 140, 248, 0.18)',
       };
     case 'idle':
@@ -97,7 +99,7 @@ export function getStatusMeta(status: AgentStatus | string): {
       return {
         color: '#94a3b8',
         emissive: '#334155',
-        label: 'Đang chờ',
+        label: t.statusIdle,
         badgeBg: 'rgba(148, 163, 184, 0.15)',
       };
   }
@@ -171,12 +173,19 @@ export function formatCompactTokens(tokens: number): string {
   return String(tokens);
 }
 
-export function formatRelativeTime(unixSecs: number): string {
+export function formatRelativeTime(unixSecs: number, lang: Language = 'en'): string {
   if (!unixSecs) return '—';
   const diff = Math.max(0, Math.floor(Date.now() / 1000 - unixSecs));
-  if (diff < 5) return 'vừa xong';
-  if (diff < 60) return `${diff}s trước`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}p trước`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h trước`;
-  return `${Math.floor(diff / 86400)}d trước`;
+  if (lang === 'vi') {
+    if (diff < 5) return 'vừa xong';
+    if (diff < 60) return `${diff}s trước`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}p trước`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h trước`;
+    return `${Math.floor(diff / 86400)}d trước`;
+  }
+  if (diff < 5) return 'just now';
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
 }

@@ -11,6 +11,7 @@ import {
   ThemeMode,
 } from '../../types/hermes';
 import { CRON_STATION_POS, GATEWAY_CORE_POS } from '../../utils/labLayout';
+import { Language } from '../../utils/i18n';
 import {
   drawCronStationBoard,
   drawKanbanBoard,
@@ -25,6 +26,7 @@ interface LabEnvironmentProps {
   cronJobs: CronJobInfo[];
   stats: SystemStats;
   theme: ThemeMode;
+  lang: Language;
   showDrone: boolean;
   onFocusTelemetry: () => void;
   onFocusCron: () => void;
@@ -170,11 +172,13 @@ function TelemetryWallboard({
   stats,
   agents,
   theme,
+  lang,
   onClick,
 }: {
   stats: SystemStats;
   agents: AgentNode[];
   theme: ThemeMode;
+  lang: Language;
   onClick: () => void;
 }) {
   const { canvas, texture } = useMemo(() => {
@@ -192,10 +196,10 @@ function TelemetryWallboard({
   useEffect(() => {
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, tickRef.current, theme);
+      drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, tickRef.current, theme, lang);
       texture.needsUpdate = true;
     }
-  }, [canvas, texture, stats, agents, theme]);
+  }, [canvas, texture, stats, agents, theme, lang]);
 
   useFrame(({ clock }) => {
     const step = Math.floor(clock.getElapsedTime() * 2);
@@ -203,7 +207,7 @@ function TelemetryWallboard({
       tickRef.current = step;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, step, theme);
+        drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, step, theme, lang);
         texture.needsUpdate = true;
       }
     }
@@ -233,9 +237,11 @@ function TelemetryWallboard({
 function KanbanWallboard({
   kanbanTasks,
   theme,
+  lang,
 }: {
   kanbanTasks: KanbanTask[];
   theme: ThemeMode;
+  lang: Language;
 }) {
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
@@ -249,10 +255,10 @@ function KanbanWallboard({
   useEffect(() => {
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawKanbanBoard(ctx, canvas.width, canvas.height, kanbanTasks);
+      drawKanbanBoard(ctx, canvas.width, canvas.height, kanbanTasks, lang);
       texture.needsUpdate = true;
     }
-  }, [canvas, texture, kanbanTasks]);
+  }, [canvas, texture, kanbanTasks, lang]);
 
   useEffect(() => () => texture.dispose(), [texture]);
 
@@ -276,10 +282,12 @@ function KanbanWallboard({
 function CronDispatchStation({
   cronJobs,
   theme,
+  lang,
   onClick,
 }: {
   cronJobs: CronJobInfo[];
   theme: ThemeMode;
+  lang: Language;
   onClick: () => void;
 }) {
   const { canvas, texture } = useMemo(() => {
@@ -296,10 +304,10 @@ function CronDispatchStation({
   useEffect(() => {
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, tickRef.current);
+      drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, tickRef.current, lang);
       texture.needsUpdate = true;
     }
-  }, [canvas, texture, cronJobs]);
+  }, [canvas, texture, cronJobs, lang]);
 
   useFrame(({ clock }) => {
     const step = Math.floor(clock.getElapsedTime());
@@ -307,7 +315,7 @@ function CronDispatchStation({
       tickRef.current = step;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, step);
+        drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, step, lang);
         texture.needsUpdate = true;
       }
     }
@@ -470,6 +478,7 @@ export function LabEnvironment({
   cronJobs,
   stats,
   theme,
+  lang,
   showDrone,
   onFocusTelemetry,
   onFocusCron,
@@ -560,6 +569,7 @@ export function LabEnvironment({
         stats={stats}
         agents={agents}
         theme={theme}
+        lang={lang}
         onClick={onFocusTelemetry}
       />
 
@@ -580,7 +590,7 @@ export function LabEnvironment({
           />
         </mesh>
       </group>
-      <KanbanWallboard kanbanTasks={kanbanTasks} theme={theme} />
+      <KanbanWallboard kanbanTasks={kanbanTasks} theme={theme} lang={lang} />
 
       {/* Right Glass Partition + Cron Dispatch Station + Bookshelf */}
       <group position={[9.6, 0, 3.8]}>
@@ -601,7 +611,7 @@ export function LabEnvironment({
       </group>
 
       {/* 3D Cron Dispatch Station */}
-      <CronDispatchStation cronJobs={cronJobs} theme={theme} onClick={onFocusCron} />
+      <CronDispatchStation cronJobs={cronJobs} theme={theme} lang={lang} onClick={onFocusCron} />
 
       {/* Technical Bookshelf on Right Side */}
       <group position={[9.15, 0, 3.4]} rotation={[0, -Math.PI / 2, 0]}>

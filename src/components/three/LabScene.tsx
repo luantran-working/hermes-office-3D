@@ -15,6 +15,7 @@ import {
   DeskPlacement,
   GATEWAY_CORE_POS,
 } from '../../utils/labLayout';
+import { Language } from '../../utils/i18n';
 import { LabEnvironment } from './LabEnvironment';
 import { WorkstationDesk } from './WorkstationDesk';
 import { AgentCharacter } from './AgentCharacter';
@@ -23,6 +24,7 @@ import { DataFlowBeams } from './DataFlowBeams';
 interface LabSceneProps {
   snapshot: LabSnapshot;
   theme: ThemeMode;
+  lang: Language;
   selectedAgentId: string | null;
   onSelectAgent: (id: string | null) => void;
   onFocusTelemetry: () => void;
@@ -109,6 +111,7 @@ function CameraRig({
 export function LabScene({
   snapshot,
   theme,
+  lang,
   selectedAgentId,
   onSelectAgent,
   onFocusTelemetry,
@@ -206,6 +209,7 @@ export function LabScene({
         cronJobs={snapshot.cron_jobs}
         stats={snapshot.stats}
         theme={theme}
+        lang={lang}
         showDrone={showDrone}
         onFocusTelemetry={onFocusTelemetry}
         onFocusCron={onFocusCron}
@@ -222,6 +226,7 @@ export function LabScene({
               placement={placement}
               selected={isSelected}
               theme={theme}
+              lang={lang}
               onSelect={(id) => onSelectAgent(id)}
             />
             <AgentCharacter
@@ -229,6 +234,7 @@ export function LabScene({
               placement={placement}
               selected={isSelected}
               showBubble={showAllBubbles}
+              lang={lang}
               onSelect={(id) => onSelectAgent(id)}
             />
           </group>

@@ -1,4 +1,5 @@
 import { AgentNode, CronJobInfo, KanbanTask, SystemStats } from '../types/hermes';
+import { getTranslations, Language } from './i18n';
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -27,8 +28,10 @@ export function drawAgentPrimaryScreen(
   w: number,
   h: number,
   agent: AgentNode,
-  tick: number
+  tick: number,
+  lang: Language = 'en'
 ) {
+  const tr = getTranslations(lang);
   const isCoding =
     agent.status === 'tool_use' ||
     agent.status === 'working' ||
@@ -178,7 +181,7 @@ export function drawAgentPrimaryScreen(
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '700 12px "Onest Variable", sans-serif';
-    ctx.fillText(`LLM REASONING · ${agent.model.split('/').pop()}`, 26, 62);
+    ctx.fillText(`${tr.screenReasoning} · ${agent.model.split('/').pop()}`, 26, 62);
 
     // Animated waveform
     ctx.beginPath();
@@ -217,10 +220,10 @@ export function drawAgentPrimaryScreen(
     ctx.font = '700 13px "Onest Variable", sans-serif';
     ctx.fillText(
       agent.has_error
-        ? 'ERROR DETECTED'
+        ? tr.screenError
         : agent.status === 'completed'
-          ? 'TASK COMPLETED'
-          : 'STANDBY READY',
+          ? tr.screenCompleted
+          : tr.screenStandby,
       30,
       72
     );
@@ -257,8 +260,10 @@ export function drawAgentSecondaryScreen(
   w: number,
   h: number,
   agent: AgentNode,
-  tick: number
+  tick: number,
+  lang: Language = 'en'
 ) {
+  const tr = getTranslations(lang);
   ctx.fillStyle = '#060b16';
   ctx.fillRect(0, 0, w, h);
 
@@ -266,7 +271,7 @@ export function drawAgentSecondaryScreen(
   ctx.fillRect(0, 0, w, 26);
   ctx.fillStyle = agent.has_error ? '#fca5a5' : '#94a3b8';
   ctx.font = '600 10px "Geist Mono Variable", monospace';
-  ctx.fillText(agent.has_error ? 'ALERT METRICS' : 'LIVE METRICS', 10, 17);
+  ctx.fillText(agent.has_error ? tr.screenAlertMetrics : tr.screenLiveMetrics, 10, 17);
 
   const bars = 9;
   const isActive =
@@ -291,7 +296,7 @@ export function drawAgentSecondaryScreen(
 
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '600 10px "Geist Mono Variable", monospace';
-  ctx.fillText('RECENT FLOW', 12, 134);
+  ctx.fillText(tr.screenRecentFlow, 12, 134);
 
   const steps = agent.recent_steps.slice(-4);
   if (steps.length === 0) {
@@ -314,8 +319,10 @@ export function drawTelemetryBoard(
   stats: SystemStats,
   agents: AgentNode[],
   tick: number,
-  theme: 'dark' | 'light'
+  theme: 'dark' | 'light',
+  lang: Language = 'en'
 ) {
+  const tr = getTranslations(lang);
   ctx.fillStyle = theme === 'dark' ? '#050a18' : '#0b1326';
   ctx.fillRect(0, 0, w, h);
 
@@ -341,7 +348,7 @@ export function drawTelemetryBoard(
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = '700 21px "Onest Variable", sans-serif';
-  ctx.fillText('HERMES LABS // TOKEN & AGENT TELEMETRY (LIVE DB)', 24, 36);
+  ctx.fillText(tr.boardTelemetryTitle, 24, 36);
 
   const pulse = tick % 2 === 0;
   ctx.fillStyle = pulse ? '#38bdf8' : '#0ea5e9';
@@ -366,7 +373,7 @@ export function drawTelemetryBoard(
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 13px "Onest Variable", sans-serif';
-  ctx.fillText('TỔNG TOKENS TOÀN HỆ THỐNG (IN + OUT)', 42, 106);
+  ctx.fillText(tr.boardSystemTokens, 42, 106);
 
   ctx.fillStyle = '#38bdf8';
   ctx.font = '800 36px "Geist Mono Variable", monospace';
@@ -387,7 +394,7 @@ export function drawTelemetryBoard(
 
   ctx.fillStyle = '#a5b4fc';
   ctx.font = '600 13px "Onest Variable", sans-serif';
-  ctx.fillText('PHÂN BỔ TOKEN THEO PHIÊN AGENT GẦN NHẤT', 470, 104);
+  ctx.fillText(tr.boardAgentTokens, 470, 104);
 
   const topAgents = agents.slice(0, 8);
   const maxAgTok = Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1);
@@ -421,7 +428,7 @@ export function drawTelemetryBoard(
   ctx.fillStyle = '#34d399';
   ctx.font = '700 13px "Onest Variable", sans-serif';
   ctx.fillText(
-    `MODEL USAGE (${stats.total_sessions} SESSIONS · ${stats.total_messages.toLocaleString('en-US')} MSGS)`,
+    `${tr.boardModelUsage} (${stats.total_sessions} SESSIONS · ${stats.total_messages.toLocaleString('en-US')} MSGS)`,
     42,
     268
   );
@@ -446,7 +453,7 @@ export function drawTelemetryBoard(
 
   ctx.fillStyle = '#fbbf24';
   ctx.font = '700 13px "Onest Variable", sans-serif';
-  ctx.fillText('TOP AGENT HOẠT ĐỘNG & TOOL CALLS', 530, 268);
+  ctx.fillText(tr.boardTopAgents, 530, 268);
 
   const sortedByTok = [...agents].sort(
     (a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens)
@@ -471,8 +478,10 @@ export function drawKanbanBoard(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  tasks: KanbanTask[]
+  tasks: KanbanTask[],
+  lang: Language = 'en'
 ) {
+  const tr = getTranslations(lang);
   ctx.fillStyle = '#091124';
   ctx.fillRect(0, 0, w, h);
 
@@ -480,7 +489,7 @@ export function drawKanbanBoard(
   ctx.fillRect(0, 0, w, 44);
   ctx.fillStyle = '#7dd3fc';
   ctx.font = '700 16px "Onest Variable", sans-serif';
-  ctx.fillText(`KANBAN.DB // LIVE TASKS (${tasks.length})`, 20, 28);
+  ctx.fillText(tr.boardKanbanTitle(tasks.length), 20, 28);
 
   const cols = [
     {
@@ -539,8 +548,10 @@ export function drawCronStationBoard(
   w: number,
   h: number,
   jobs: CronJobInfo[],
-  tick: number
+  tick: number,
+  lang: Language = 'en'
 ) {
+  const tr = getTranslations(lang);
   ctx.fillStyle = '#07121e';
   ctx.fillRect(0, 0, w, h);
 
@@ -551,12 +562,12 @@ export function drawCronStationBoard(
 
   ctx.fillStyle = '#ecfdf5';
   ctx.font = '700 16px "Onest Variable", sans-serif';
-  ctx.fillText(`CRON DISPATCH STATION (${jobs.length} JOBS)`, 18, 29);
+  ctx.fillText(tr.boardCronTitle(jobs.length), 18, 29);
 
   if (jobs.length === 0) {
     ctx.fillStyle = '#64748b';
     ctx.font = '13px "Onest Variable", sans-serif';
-    ctx.fillText('Không có cron job nào trong cron/jobs.json', 20, 92);
+    ctx.fillText(tr.boardNoCron, 20, 92);
     return;
   }
 

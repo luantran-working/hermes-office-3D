@@ -1,0 +1,317 @@
+export type Language = 'en' | 'vi';
+
+export interface Translations {
+  // Top bar & Camera presets
+  online: string;
+  offline: string;
+  notConnected: string;
+  errorsCount: (n: number) => string;
+  camOverview: string;
+  camTop: string;
+  camCore: string;
+  camTokens: string;
+  camCron: string;
+  tipAutoRotate: string;
+  tipDrone: string;
+  tipBubbles: string;
+  tipThemeLight: string;
+  tipThemeDark: string;
+  tipLanguage: string;
+  tipRefresh: string;
+  tipToggleHud: string;
+  tipTokensPill: string;
+
+  // Roster panel
+  agentsTitle: (shown: number, total: number) => string;
+  hideIdle: string;
+  desksUnit: (n: number) => string;
+  tipHideIdle: string;
+  tipMaxDesks: string;
+  searchAgents: string;
+  filterAll: string;
+  filterActive: string;
+  filterIdle: string;
+  noMatchingAgents: string;
+
+  // Agent statuses
+  statusThinking: string;
+  statusToolUse: string;
+  statusWorking: string;
+  statusCompleted: string;
+  statusIdle: string;
+
+  // Inspector & Tabs
+  tabFlow: string;
+  tabTokens: string;
+  tabBoard: string;
+  tabLogs: string;
+  tabProcs: string;
+  tipClearSelection: string;
+  openWorkingDir: string;
+  recentErrorAlert: string;
+  labelModel: string;
+  labelRoleChannel: string;
+  labelTokensInOut: string;
+  labelLastActivity: string;
+  runningProcesses: string;
+  viewStdout: string;
+  hideStdout: string;
+  openFolder: string;
+  stopPid: string;
+  recentExecutionFlow: string;
+  noStepsYet: string;
+
+  // Token & KPI tab
+  systemTotalTokens: string;
+  zoom3dBoard: string;
+  last24h: string;
+  totalSessionsTools: string;
+  tokensByRecentAgent: string;
+  modelDistribution: string;
+  noModelData: string;
+
+  // Kanban & Cron tab
+  cronDispatch: (n: number) => string;
+  zoomCronStation: string;
+  noCronJobs: string;
+  kanbanTasks: (n: number) => string;
+  noKanbanTasks: string;
+
+  // Procs & Logs tabs
+  noProcesses: string;
+  filterLogsPlaceholder: string;
+  noMatchingErrors: string;
+  noMatchingLogs: string;
+
+  // Bottom bar
+  statAgents: string;
+  statActive: string;
+  statKanban: string;
+  statCron: string;
+  statTools: string;
+  statTotalTokens: string;
+  shortcutsHint: string;
+
+  // 3D Wallboards
+  boardTelemetryTitle: string;
+  boardSystemTokens: string;
+  boardAgentTokens: string;
+  boardModelUsage: string;
+  boardTopAgents: string;
+  boardKanbanTitle: (n: number) => string;
+  boardCronTitle: (n: number) => string;
+  boardNoCron: string;
+  screenReasoning: string;
+  screenError: string;
+  screenCompleted: string;
+  screenStandby: string;
+  screenLiveMetrics: string;
+  screenAlertMetrics: string;
+  screenRecentFlow: string;
+}
+
+const EN: Translations = {
+  online: 'Online',
+  offline: 'Offline',
+  notConnected: 'Web Preview',
+  errorsCount: (n) => `${n} err`,
+  camOverview: 'Overview',
+  camTop: 'Top',
+  camCore: 'Core',
+  camTokens: 'Tokens',
+  camCron: 'Cron',
+  tipAutoRotate: 'Auto-rotate camera (Space)',
+  tipDrone: 'Toggle patrol drone',
+  tipBubbles: 'Show status bubbles on all agents',
+  tipThemeLight: 'Switch to Light mode (T)',
+  tipThemeDark: 'Switch to Dark mode (T)',
+  tipLanguage: 'Switch language (EN / VI)',
+  tipRefresh: 'Refresh telemetry now',
+  tipToggleHud: 'Show/hide side panels (H)',
+  tipTokensPill: 'Zoom to 3D Token Wallboard (4)',
+
+  agentsTitle: (shown, total) => `Agents (${shown}/${total})`,
+  hideIdle: 'Active',
+  desksUnit: (n) => `${n} desks`,
+  tipHideIdle: 'Hide idle agents in 3D view',
+  tipMaxDesks: 'Cycle max desks (8 / 12 / 20)',
+  searchAgents: 'Search name, model, channel...',
+  filterAll: 'All',
+  filterActive: 'Active',
+  filterIdle: 'Idle / Done',
+  noMatchingAgents: 'No matching agents found.',
+
+  statusThinking: 'Thinking',
+  statusToolUse: 'Tool Use',
+  statusWorking: 'Working',
+  statusCompleted: 'Done',
+  statusIdle: 'Idle',
+
+  tabFlow: 'Flow',
+  tabTokens: 'Tokens',
+  tabBoard: 'Kanban/Cron',
+  tabLogs: 'Logs',
+  tabProcs: 'Procs',
+  tipClearSelection: 'Deselect agent (Esc)',
+  openWorkingDir: 'Open working folder',
+  recentErrorAlert: 'RECENT ERROR ALERT',
+  labelModel: 'Model',
+  labelRoleChannel: 'Role / Channel',
+  labelTokensInOut: 'Tokens (In / Out)',
+  labelLastActivity: 'Last activity',
+  runningProcesses: 'Running processes',
+  viewStdout: 'View stdout',
+  hideStdout: 'Hide stdout',
+  openFolder: 'Open folder',
+  stopPid: 'Kill PID',
+  recentExecutionFlow: 'Recent execution flow',
+  noStepsYet: 'No execution steps recorded yet.',
+
+  systemTotalTokens: 'TOTAL SYSTEM TOKENS (LIVE)',
+  zoom3dBoard: 'Zoom 3D',
+  last24h: 'Last 24h',
+  totalSessionsTools: 'Sessions & Tools',
+  tokensByRecentAgent: 'TOKENS BY RECENT AGENT',
+  modelDistribution: 'MODEL BREAKDOWN (STATE.DB)',
+  noModelData: 'No model usage data yet.',
+
+  cronDispatch: (n) => `CRON DISPATCH (${n})`,
+  zoomCronStation: 'Zoom 3D',
+  noCronJobs: 'No cron jobs configured.',
+  kanbanTasks: (n) => `KANBAN.DB TASKS (${n})`,
+  noKanbanTasks: 'No tasks in kanban.db.',
+
+  noProcesses: 'No tracked processes in processes.json.',
+  filterLogsPlaceholder: 'Filter by tool, session...',
+  noMatchingErrors: 'No matching error alerts.',
+  noMatchingLogs: 'No matching log events.',
+
+  statAgents: 'Agents',
+  statActive: 'Active',
+  statKanban: 'Kanban',
+  statCron: 'Cron',
+  statTools: 'Tools',
+  statTotalTokens: 'Total Tokens',
+  shortcutsHint: 'Keys: 1-5 Views · T Theme · Space Orbit · H HUD · Esc Reset',
+
+  boardTelemetryTitle: 'HERMES LABS // TOKEN & AGENT TELEMETRY (LIVE DB)',
+  boardSystemTokens: 'TOTAL SYSTEM TOKENS (IN + OUT)',
+  boardAgentTokens: 'TOKEN USAGE BY RECENT AGENT SESSION',
+  boardModelUsage: 'MODEL USAGE',
+  boardTopAgents: 'TOP AGENTS BY TOKENS & TOOLS',
+  boardKanbanTitle: (n) => `KANBAN.DB // LIVE TASKS (${n})`,
+  boardCronTitle: (n) => `CRON DISPATCH STATION (${n} JOBS)`,
+  boardNoCron: 'No cron jobs in cron/jobs.json',
+  screenReasoning: 'LLM REASONING',
+  screenError: 'ERROR DETECTED',
+  screenCompleted: 'TASK COMPLETED',
+  screenStandby: 'STANDBY READY',
+  screenLiveMetrics: 'LIVE METRICS',
+  screenAlertMetrics: 'ALERT METRICS',
+  screenRecentFlow: 'RECENT FLOW',
+};
+
+const VI: Translations = {
+  online: 'Online',
+  offline: 'Offline',
+  notConnected: 'Web Preview',
+  errorsCount: (n) => `${n} lỗi`,
+  camOverview: 'Toàn cảnh',
+  camTop: 'Mặt bằng',
+  camCore: 'Core',
+  camTokens: 'Token 3D',
+  camCron: 'Cron 3D',
+  tipAutoRotate: 'Tự động xoay camera (Space)',
+  tipDrone: 'Bật/tắt Drone tuần tra',
+  tipBubbles: 'Hiện bong bóng trạng thái trên đầu mọi nhân viên',
+  tipThemeLight: 'Chuyển sang giao diện Sáng (T)',
+  tipThemeDark: 'Chuyển sang giao diện Tối (T)',
+  tipLanguage: 'Đổi ngôn ngữ (EN / VI)',
+  tipRefresh: 'Làm mới dữ liệu Hermes',
+  tipToggleHud: 'Ẩn/hiện bảng điều khiển (H)',
+  tipTokensPill: 'Zoom đến Bảng Token 3D (Phím 4)',
+
+  agentsTitle: (shown, total) => `Nhân viên (${shown}/${total})`,
+  hideIdle: 'Đang chạy',
+  desksUnit: (n) => `${n} bàn`,
+  tipHideIdle: 'Ẩn các bàn đang nghỉ trong phòng 3D',
+  tipMaxDesks: 'Đổi số bàn tối đa (8 / 12 / 20)',
+  searchAgents: 'Tìm tên, model, kênh...',
+  filterAll: 'Tất cả',
+  filterActive: 'Đang chạy',
+  filterIdle: 'Chờ / Xong',
+  noMatchingAgents: 'Không tìm thấy agent phù hợp.',
+
+  statusThinking: 'Suy nghĩ',
+  statusToolUse: 'Chạy Tool',
+  statusWorking: 'Đang xử lý',
+  statusCompleted: 'Hoàn tất',
+  statusIdle: 'Đang chờ',
+
+  tabFlow: 'Luồng',
+  tabTokens: 'Token',
+  tabBoard: 'Kanban/Cron',
+  tabLogs: 'Logs',
+  tabProcs: 'Procs',
+  tipClearSelection: 'Bỏ chọn agent (Esc)',
+  openWorkingDir: 'Mở thư mục làm việc',
+  recentErrorAlert: 'CẢNH BÁO LỖI GẦN NHẤT',
+  labelModel: 'Model',
+  labelRoleChannel: 'Vai trò / Kênh',
+  labelTokensInOut: 'Tokens (In / Out)',
+  labelLastActivity: 'Hoạt động cuối',
+  runningProcesses: 'Tiến trình đang chạy',
+  viewStdout: 'Xem stdout',
+  hideStdout: 'Ẩn stdout',
+  openFolder: 'Mở folder',
+  stopPid: 'Dừng PID',
+  recentExecutionFlow: 'Luồng thực thi gần nhất',
+  noStepsYet: 'Chưa ghi nhận bước thực thi chi tiết.',
+
+  systemTotalTokens: 'TỔNG TOKENS HỆ THỐNG (THẬT)',
+  zoom3dBoard: 'Zoom bảng 3D',
+  last24h: '24h qua',
+  totalSessionsTools: 'Tổng phiên / Lệnh',
+  tokensByRecentAgent: 'TOKEN THEO AGENT GẦN NHẤT',
+  modelDistribution: 'PHÂN BỔ THEO MODEL (STATE.DB)',
+  noModelData: 'Chưa có dữ liệu model.',
+
+  cronDispatch: (n) => `CRON DISPATCH (${n})`,
+  zoomCronStation: 'Zoom trạm Cron',
+  noCronJobs: 'Không có cron job nào.',
+  kanbanTasks: (n) => `KANBAN.DB TASKS (${n})`,
+  noKanbanTasks: 'Chưa có task trong kanban.db.',
+
+  noProcesses: 'Không có background process nào trong processes.json.',
+  filterLogsPlaceholder: 'Lọc theo tool, session...',
+  noMatchingErrors: 'Không có cảnh báo lỗi nào khớp bộ lọc.',
+  noMatchingLogs: 'Không có log khớp bộ lọc.',
+
+  statAgents: 'Nhân viên',
+  statActive: 'Đang chạy',
+  statKanban: 'Kanban',
+  statCron: 'Cron',
+  statTools: 'Tool calls',
+  statTotalTokens: 'Tổng Tokens',
+  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · T Sáng/Tối · Space Tự xoay · H HUD · Esc Thoát',
+
+  boardTelemetryTitle: 'HERMES LABS // TOKEN & AGENT TELEMETRY (LIVE DB)',
+  boardSystemTokens: 'TỔNG TOKENS TOÀN HỆ THỐNG (IN + OUT)',
+  boardAgentTokens: 'PHÂN BỔ TOKEN THEO PHIÊN AGENT GẦN NHẤT',
+  boardModelUsage: 'MODEL USAGE',
+  boardTopAgents: 'TOP AGENT HOẠT ĐỘNG & TOOL CALLS',
+  boardKanbanTitle: (n) => `KANBAN.DB // LIVE TASKS (${n})`,
+  boardCronTitle: (n) => `TRẠM CRON DISPATCH (${n} JOBS)`,
+  boardNoCron: 'Không có cron job trong cron/jobs.json',
+  screenReasoning: 'LLM REASONING',
+  screenError: 'PHÁT HIỆN LỖI',
+  screenCompleted: 'HOÀN TẤT TASK',
+  screenStandby: 'SẴN SÀNG',
+  screenLiveMetrics: 'CHỈ SỐ LIVE',
+  screenAlertMetrics: 'CẢNH BÁO LỖI',
+  screenRecentFlow: 'LUỒNG GẦN NHẤT',
+};
+
+export function getTranslations(lang: Language): Translations {
+  return lang === 'vi' ? VI : EN;
+}

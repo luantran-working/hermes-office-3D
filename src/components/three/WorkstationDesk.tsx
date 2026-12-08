@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { AgentNode, ThemeMode } from '../../types/hermes';
+import { Language } from '../../utils/i18n';
 import { DeskPlacement, getStatusMeta } from '../../utils/labLayout';
 import {
   drawAgentPrimaryScreen,
@@ -14,6 +15,7 @@ interface WorkstationDeskProps {
   placement: DeskPlacement;
   selected: boolean;
   theme: ThemeMode;
+  lang: Language;
   onSelect: (id: string) => void;
 }
 
@@ -22,12 +24,13 @@ export function WorkstationDesk({
   placement,
   selected,
   theme,
+  lang,
   onSelect,
 }: WorkstationDeskProps) {
   const ringRef = useRef<THREE.Mesh>(null);
   const beaconRef = useRef<THREE.MeshStandardMaterial>(null);
   const tickRef = useRef(-1);
-  const statusMeta = getStatusMeta(agent.status);
+  const statusMeta = getStatusMeta(agent.status, lang);
   const isActive =
     agent.status === 'thinking' ||
     agent.status === 'tool_use' ||
@@ -60,14 +63,14 @@ export function WorkstationDesk({
     const sctx = secondaryCanvas.getContext('2d');
     const step = Math.max(0, tickRef.current);
     if (pctx) {
-      drawAgentPrimaryScreen(pctx, primaryCanvas.width, primaryCanvas.height, agent, step);
+      drawAgentPrimaryScreen(pctx, primaryCanvas.width, primaryCanvas.height, agent, step, lang);
       primaryTex.needsUpdate = true;
     }
     if (sctx) {
-      drawAgentSecondaryScreen(sctx, secondaryCanvas.width, secondaryCanvas.height, agent, step);
+      drawAgentSecondaryScreen(sctx, secondaryCanvas.width, secondaryCanvas.height, agent, step, lang);
       secondaryTex.needsUpdate = true;
     }
-  }, [primaryCanvas, primaryTex, secondaryCanvas, secondaryTex, agent]);
+  }, [primaryCanvas, primaryTex, secondaryCanvas, secondaryTex, agent, lang]);
 
   useEffect(
     () => () => {
@@ -95,11 +98,11 @@ export function WorkstationDesk({
       const pctx = primaryCanvas.getContext('2d');
       const sctx = secondaryCanvas.getContext('2d');
       if (pctx) {
-        drawAgentPrimaryScreen(pctx, primaryCanvas.width, primaryCanvas.height, agent, step);
+        drawAgentPrimaryScreen(pctx, primaryCanvas.width, primaryCanvas.height, agent, step, lang);
         primaryTex.needsUpdate = true;
       }
       if (sctx) {
-        drawAgentSecondaryScreen(sctx, secondaryCanvas.width, secondaryCanvas.height, agent, step);
+        drawAgentSecondaryScreen(sctx, secondaryCanvas.width, secondaryCanvas.height, agent, step, lang);
         secondaryTex.needsUpdate = true;
       }
     }
