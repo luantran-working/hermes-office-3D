@@ -66,6 +66,13 @@ APK là client: cần app desktop + bridge đang chạy (qua Tailscale). Nếu k
 app rơi về demo feed. Chỉ cài lên emulator khi kiểm thử; không cài lên máy thật của anh Luân
 trừ khi được yêu cầu.
 
+- APK universal rất lớn (~280 MB) nên dùng `--split-per-abi` (x86_64 ~139 MB, arm64 tương tự).
+- Emulator không có MagicDNS: `may-cong-ty-iit.tail30ae8f.ts.net` **không resolve** trong guest.
+  Kiểm chứng bằng `adb -s emulator-5554 reverse tcp:4789 tcp:4789` rồi build với
+  `VITE_BRIDGE_URL=http://127.0.0.1:4789` (env của shell thắng `.env.production`); bản debug bật
+  `usesCleartextTraffic` nên HTTP localhost chạy được.
+- Trên app, badge `BRIDGE LIVE` = đang đọc bridge; `DEMO DATA` = không tới được bridge.
+
 ## Ghi chú kỹ thuật
 
 - Bridge là TCP server thuần `std` trong `src-tauri/src/bridge.rs`, dùng lại `collect_snapshot`.
