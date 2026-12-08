@@ -155,3 +155,21 @@ export interface LabSnapshot {
 
 export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'cron' | 'focus';
 export type ThemeMode = 'dark' | 'light';
+
+export interface ChatMessageItem {
+  id: number;
+  role: 'user' | 'assistant' | 'tool' | string;
+  content: string;
+  tool_name: string | null;
+  timestamp: number;
+}
+
+export interface ChatStreamEvent {
+  run_id: string;
+  session_id: string;
+  event_type: 'init' | 'text' | 'tool_use' | 'tool_result' | 'result' | 'error' | 'done' | string;
+  text: string;
+  tool_name: string | null;
+  is_error: boolean;
+  exit_code: number | null;
+}

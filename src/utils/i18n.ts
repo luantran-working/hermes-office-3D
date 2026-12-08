@@ -42,10 +42,19 @@ export interface Translations {
 
   // Inspector & Tabs
   tabFlow: string;
+  tabChat: string;
   tabTokens: string;
   tabBoard: string;
   tabLogs: string;
   tabProcs: string;
+  chatPlaceholder: string;
+  chatAttachFile: string;
+  chatSend: string;
+  chatStop: string;
+  chatNewSession: string;
+  chatResuming: (name: string) => string;
+  chatEmpty: string;
+  chatThinking: string;
   tipClearSelection: string;
   openWorkingDir: string;
   recentErrorAlert: string;
@@ -148,10 +157,19 @@ const EN: Translations = {
   statusIdle: 'Idle',
 
   tabFlow: 'Flow',
+  tabChat: 'Chat',
   tabTokens: 'Tokens',
   tabBoard: 'Kanban/Cron',
   tabLogs: 'Logs',
   tabProcs: 'Procs',
+  chatPlaceholder: 'Message Hermes (Enter to send, Shift+Enter newline, drop/paste files)...',
+  chatAttachFile: 'Attach files or images',
+  chatSend: 'Send',
+  chatStop: 'Stop',
+  chatNewSession: 'New Hermes Session',
+  chatResuming: (name) => `Session: ${name}`,
+  chatEmpty: 'No messages in this session yet. Send a message or attach files to start.',
+  chatThinking: 'Hermes is working...',
   tipClearSelection: 'Deselect agent (Esc)',
   openWorkingDir: 'Open working folder',
   recentErrorAlert: 'RECENT ERROR ALERT',
@@ -249,10 +267,19 @@ const VI: Translations = {
   statusIdle: 'Đang chờ',
 
   tabFlow: 'Luồng',
+  tabChat: 'Chat',
   tabTokens: 'Token',
   tabBoard: 'Kanban/Cron',
   tabLogs: 'Logs',
   tabProcs: 'Procs',
+  chatPlaceholder: 'Nhắn cho Hermes (Enter gửi, Shift+Enter xuống dòng, kéo thả hoặc dán file)...',
+  chatAttachFile: 'Đính kèm file hoặc ảnh',
+  chatSend: 'Gửi',
+  chatStop: 'Dừng',
+  chatNewSession: 'Phiên Hermes mới',
+  chatResuming: (name) => `Phiên: ${name}`,
+  chatEmpty: 'Chưa có tin nhắn nào. Nhập nội dung hoặc đính kèm file để tiếp tục phiên này.',
+  chatThinking: 'Hermes đang xử lý...',
   tipClearSelection: 'Bỏ chọn agent (Esc)',
   openWorkingDir: 'Mở thư mục làm việc',
   recentErrorAlert: 'CẢNH BÁO LỖI GẦN NHẤT',

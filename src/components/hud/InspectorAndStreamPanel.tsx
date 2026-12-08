@@ -8,6 +8,7 @@ import {
   Cpu,
   FolderOpen,
   Layers,
+  MessageCircle,
   Square,
   Terminal,
   X,
@@ -28,6 +29,7 @@ import {
   getStatusMeta,
 } from '../../utils/labLayout';
 import { useLiveTokenCounter } from '../../hooks/useLiveTokenCounter';
+import { SessionChatPanel } from './SessionChatPanel';
 
 interface InspectorAndStreamPanelProps {
   selectedAgent: AgentNode | null;
@@ -60,7 +62,7 @@ export function InspectorAndStreamPanel({
   onFocusCronStation,
   onRefresh,
 }: InspectorAndStreamPanelProps) {
-  const [tab, setTab] = useState<'inspector' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
+  const [tab, setTab] = useState<'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
   const [logMode, setLogMode] = useState<'agent' | 'errors'>('agent');
   const [logQuery, setLogQuery] = useState('');
   const [procStdout, setProcStdout] = useState<{ sessionId: string; content: string } | null>(null);
@@ -142,6 +144,14 @@ export function InspectorAndStreamPanel({
           )}
           <button
             type="button"
+            className={`btn ${activeTab === 'chat' ? 'active' : ''}`}
+            style={{ padding: '4px 7px', fontSize: '11px' }}
+            onClick={() => setTab('chat')}
+          >
+            <MessageCircle size={12} /> {tr.tabChat}
+          </button>
+          <button
+            type="button"
             className={`btn ${activeTab === 'telemetry' ? 'active' : ''}`}
             style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('telemetry')}
@@ -215,6 +225,13 @@ export function InspectorAndStreamPanel({
         </div>
       )}
 
+      {activeTab === 'chat' ? (
+        <SessionChatPanel
+          selectedAgent={selectedAgent}
+          lang={lang}
+          onRefresh={onRefresh}
+        />
+      ) : (
       <div className="scroll-area" style={{ padding: '10px 12px' }}>
         {activeTab === 'inspector' && selectedAgent ? (
           <div>
@@ -241,8 +258,16 @@ export function InspectorAndStreamPanel({
               >
                 ID: {selectedAgent.id}
               </div>
-              {selectedAgent.cwd && (
-                <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn active"
+                  style={{ fontSize: '11px', padding: '4px 9px' }}
+                  onClick={() => setTab('chat')}
+                >
+                  <MessageCircle size={12} /> {tr.tabChat}
+                </button>
+                {selectedAgent.cwd && (
                   <button
                     type="button"
                     className="btn"
@@ -251,8 +276,8 @@ export function InspectorAndStreamPanel({
                   >
                     <FolderOpen size={12} color="#38bdf8" /> {tr.openWorkingDir}
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {selectedAgent.last_error && (
@@ -759,6 +784,7 @@ export function InspectorAndStreamPanel({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

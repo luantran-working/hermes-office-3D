@@ -2,10 +2,16 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlatformStatus {
@@ -1212,6 +1218,394 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
         stats,
         collected_at: now,
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessageItem {
+    pub id: i64,
+    pub role: String,
+    pub content: String,
+    pub tool_name: Option<String>,
+    pub timestamp: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatStreamEvent {
+    pub run_id: String,
+    pub session_id: String,
+    pub event_type: String, // "init" | "text" | "tool_use" | "tool_result" | "result" | "error" | "done"
+    pub text: String,
+    pub tool_name: Option<String>,
+    pub is_error: bool,
+    pub exit_code: Option<i32>,
+}
+
+pub fn read_session_chat_history(session_id: &str) -> Result<Vec<ChatMessageItem>, String> {
+    let home = resolve_hermes_home();
+    let db_path = home.join("state.db");
+    if !db_path.exists() {
+        return Ok(Vec::new());
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(&db_path, flags)
+        .map_err(|e| format!("Failed to open state.db: {}", e))?;
+    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, role, COALESCE(content, ''), tool_name, tool_calls, timestamp
+             FROM messages
+             WHERE session_id = ?1
+               AND role IN ('user', 'assistant', 'tool')
+               AND COALESCE(_compressed_summary, 0) = 0
+             ORDER BY id DESC
+             LIMIT 60",
+        )
+        .map_err(|e| format!("Query error: {}", e))?;
+
+    let rows = stmt
+        .query_map([session_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, f64>(5)?,
+            ))
+        })
+        .map_err(|e| format!("Row error: {}", e))?;
+
+    let mut items: Vec<ChatMessageItem> = Vec::new();
+    for row in rows.flatten() {
+        let (id, role, content, tool_name, tool_calls, timestamp) = row;
+        let eff_tool = tool_name.or_else(|| extract_tool_from_tool_calls_json(tool_calls.as_deref()));
+        let trimmed = content.trim();
+        let display_content = if !trimmed.is_empty() {
+            if role == "tool" && trimmed.chars().count() > 800 {
+                let head: String = trimmed.chars().take(800).collect();
+                format!("{}…", head)
+            } else {
+                trimmed.to_string()
+            }
+        } else if let Some(ref t) = eff_tool {
+            format!("Calling tool: {}", t)
+        } else {
+            continue;
+        };
+        items.push(ChatMessageItem {
+            id,
+            role,
+            content: display_content,
+            tool_name: eff_tool,
+            timestamp,
+        });
+    }
+    items.reverse();
+    Ok(items)
+}
+
+pub fn stage_attachment_file(file_name: &str, bytes: &[u8]) -> Result<String, String> {
+    let home = resolve_hermes_home();
+    let dir = home.join("cache").join("lab_attachments");
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create attachments dir: {}", e))?;
+
+    let safe_name: String = file_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let final_name = if safe_name.is_empty() {
+        "attachment.bin".to_string()
+    } else {
+        safe_name
+    };
+
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dest = dir.join(format!("{}_{}", ms, final_name));
+    fs::write(&dest, bytes).map_err(|e| format!("Failed to write attachment: {}", e))?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+fn resolve_hermes_exe(home: &Path) -> PathBuf {
+    let local_exe = home.join("bin").join("hermes.exe");
+    if local_exe.exists() {
+        return local_exe;
+    }
+    PathBuf::from("hermes")
+}
+
+pub fn spawn_session_chat(
+    app: AppHandle,
+    active_pids: Arc<Mutex<HashMap<String, u32>>>,
+    session_id: Option<String>,
+    prompt: String,
+    attachment_paths: Vec<String>,
+) -> Result<String, String> {
+    let home = resolve_hermes_home();
+    let exe = resolve_hermes_exe(&home);
+
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let run_id = format!("run_{}", ms);
+    let initial_sid = session_id.clone().unwrap_or_default();
+
+    let mut full_prompt = prompt.trim().to_string();
+    if !attachment_paths.is_empty() {
+        let list = attachment_paths
+            .iter()
+            .map(|p| format!("- {}", p))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if full_prompt.is_empty() {
+            full_prompt = format!("Please inspect the attached file(s):\n{}", list);
+        } else {
+            full_prompt.push_str(&format!("\n\n[Attached local file(s):\n{}]", list));
+        }
+    }
+
+    if full_prompt.is_empty() {
+        return Err("Prompt cannot be empty".to_string());
+    }
+
+    let mut cmd = Command::new(&exe);
+    cmd.arg("chat");
+    if let Some(ref sid) = session_id {
+        if !sid.trim().is_empty() {
+            cmd.arg("--resume").arg(sid.trim());
+        }
+    }
+    cmd.args(["--query-file", "-", "--format", "stream-json", "--oneshot"]);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start Hermes CLI ({}): {}", exe.display(), e))?;
+
+    let pid = child.id();
+    if let Ok(mut map) = active_pids.lock() {
+        map.insert(run_id.clone(), pid);
+    }
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(full_prompt.as_bytes());
+        let _ = stdin.flush();
+    }
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let run_id_clone = run_id.clone();
+    let sid_clone = initial_sid.clone();
+    let app_clone = app.clone();
+
+    thread::spawn(move || {
+        let stderr_buf = Arc::new(Mutex::new(String::new()));
+        let stderr_handle = if let Some(err_stream) = stderr {
+            let err_buf_ref = Arc::clone(&stderr_buf);
+            Some(thread::spawn(move || {
+                let reader = BufReader::new(err_stream);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Ok(mut b) = err_buf_ref.lock() {
+                        if b.len() < 4000 {
+                            b.push_str(&line);
+                            b.push('\n');
+                        }
+                    }
+                }
+            }))
+        } else {
+            None
+        };
+
+        let mut resolved_sid = sid_clone.clone();
+        let mut saw_result = false;
+
+        if let Some(out_stream) = stdout {
+            let reader = BufReader::new(out_stream);
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                    let ev_type = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                    if let Some(s) = v.get("session_id").and_then(|x| x.as_str()) {
+                        if !s.is_empty() {
+                            resolved_sid = s.to_string();
+                        }
+                    }
+                    match ev_type {
+                        "system" => {
+                            let _ = app_clone.emit(
+                                "hermes-chat-event",
+                                &ChatStreamEvent {
+                                    run_id: run_id_clone.clone(),
+                                    session_id: resolved_sid.clone(),
+                                    event_type: "init".to_string(),
+                                    text: String::new(),
+                                    tool_name: None,
+                                    is_error: false,
+                                    exit_code: None,
+                                },
+                            );
+                        }
+                        "text" => {
+                            let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            if !text.is_empty() {
+                                let _ = app_clone.emit(
+                                    "hermes-chat-event",
+                                    &ChatStreamEvent {
+                                        run_id: run_id_clone.clone(),
+                                        session_id: resolved_sid.clone(),
+                                        event_type: "text".to_string(),
+                                        text,
+                                        tool_name: None,
+                                        is_error: false,
+                                        exit_code: None,
+                                    },
+                                );
+                            }
+                        }
+                        "tool_use" => {
+                            let name = v.get("name").and_then(|x| x.as_str()).map(|s| s.to_string());
+                            let input_preview = v
+                                .get("input")
+                                .map(|i| truncate_str(&i.to_string(), 160))
+                                .unwrap_or_default();
+                            let _ = app_clone.emit(
+                                "hermes-chat-event",
+                                &ChatStreamEvent {
+                                    run_id: run_id_clone.clone(),
+                                    session_id: resolved_sid.clone(),
+                                    event_type: "tool_use".to_string(),
+                                    text: input_preview,
+                                    tool_name: name,
+                                    is_error: false,
+                                    exit_code: None,
+                                },
+                            );
+                        }
+                        "tool_result" => {
+                            let name = v.get("name").and_then(|x| x.as_str()).map(|s| s.to_string());
+                            let out = v
+                                .get("output")
+                                .and_then(|x| x.as_str())
+                                .map(|s| truncate_str(s, 300))
+                                .unwrap_or_default();
+                            let is_err = v.get("is_error").and_then(|x| x.as_bool()).unwrap_or(false);
+                            let _ = app_clone.emit(
+                                "hermes-chat-event",
+                                &ChatStreamEvent {
+                                    run_id: run_id_clone.clone(),
+                                    session_id: resolved_sid.clone(),
+                                    event_type: "tool_result".to_string(),
+                                    text: out,
+                                    tool_name: name,
+                                    is_error: is_err,
+                                    exit_code: None,
+                                },
+                            );
+                        }
+                        "result" => {
+                            saw_result = true;
+                            let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            let err = v.get("error").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            let exit_code = v.get("exit_code").and_then(|x| x.as_i64()).map(|n| n as i32);
+                            let _ = app_clone.emit(
+                                "hermes-chat-event",
+                                &ChatStreamEvent {
+                                    run_id: run_id_clone.clone(),
+                                    session_id: resolved_sid.clone(),
+                                    event_type: "result".to_string(),
+                                    text: if !err.is_empty() { err } else { text },
+                                    tool_name: None,
+                                    is_error: exit_code.unwrap_or(0) != 0,
+                                    exit_code,
+                                },
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        let status = child.wait().ok();
+        if let Some(h) = stderr_handle {
+            let _ = h.join();
+        }
+        if let Ok(mut map) = active_pids.lock() {
+            map.remove(&run_id_clone);
+        }
+
+        let code = status.and_then(|s| s.code());
+        if !saw_result {
+            let err_text = stderr_buf
+                .lock()
+                .map(|b| b.trim().to_string())
+                .unwrap_or_default();
+            let _ = app_clone.emit(
+                "hermes-chat-event",
+                &ChatStreamEvent {
+                    run_id: run_id_clone,
+                    session_id: resolved_sid,
+                    event_type: if code.unwrap_or(0) != 0 && !err_text.is_empty() {
+                        "error".to_string()
+                    } else {
+                        "done".to_string()
+                    },
+                    text: err_text,
+                    tool_name: None,
+                    is_error: code.unwrap_or(0) != 0,
+                    exit_code: code,
+                },
+            );
+        }
+    });
+
+    Ok(run_id)
+}
+
+pub fn cancel_chat_run(
+    active_pids: &Arc<Mutex<HashMap<String, u32>>>,
+    run_id: &str,
+) -> Result<(), String> {
+    let pid = {
+        let map = active_pids.lock().map_err(|_| "Lock error".to_string())?;
+        map.get(run_id).copied()
+    };
+    let Some(pid) = pid else {
+        return Ok(());
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(0x08000000)
+            .status();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status();
+    }
+    Ok(())
 }
 
 #[cfg(test)]

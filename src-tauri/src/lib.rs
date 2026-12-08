@@ -1,17 +1,20 @@
 mod hermes;
 
 use hermes::{
-    collect_snapshot, kill_tracked_process, open_local_directory, read_process_output_log,
-    LabSnapshot,
+    cancel_chat_run, collect_snapshot, kill_tracked_process, open_local_directory,
+    read_process_output_log, read_session_chat_history, spawn_session_chat,
+    stage_attachment_file, ChatMessageItem, LabSnapshot,
 };
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
 struct PollerConfig {
     max_desks: Arc<AtomicUsize>,
+    active_chat_pids: Arc<Mutex<HashMap<String, u32>>>,
 }
 
 #[tauri::command]
@@ -45,6 +48,38 @@ fn kill_process(pid: u32) -> Result<(), String> {
     kill_tracked_process(pid)
 }
 
+#[tauri::command]
+fn get_session_messages(session_id: String) -> Result<Vec<ChatMessageItem>, String> {
+    read_session_chat_history(&session_id)
+}
+
+#[tauri::command]
+fn stage_chat_attachment(file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    stage_attachment_file(&file_name, &bytes)
+}
+
+#[tauri::command]
+fn send_session_chat(
+    app: AppHandle,
+    state: State<PollerConfig>,
+    session_id: Option<String>,
+    prompt: String,
+    attachment_paths: Vec<String>,
+) -> Result<String, String> {
+    spawn_session_chat(
+        app,
+        Arc::clone(&state.active_chat_pids),
+        session_id,
+        prompt,
+        attachment_paths,
+    )
+}
+
+#[tauri::command]
+fn cancel_session_chat(state: State<PollerConfig>, run_id: String) -> Result<(), String> {
+    cancel_chat_run(&state.active_chat_pids, &run_id)
+}
+
 fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
     thread::spawn(move || loop {
         let limit = max_desks.load(Ordering::Relaxed);
@@ -57,10 +92,14 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let max_desks = Arc::new(AtomicUsize::new(12));
+    let active_chat_pids = Arc::new(Mutex::new(HashMap::new()));
     let poller_desks = Arc::clone(&max_desks);
 
     tauri::Builder::default()
-        .manage(PollerConfig { max_desks })
+        .manage(PollerConfig {
+            max_desks,
+            active_chat_pids,
+        })
         .setup(move |app| {
             start_telemetry_poller(app.handle().clone(), poller_desks);
             Ok(())
@@ -70,7 +109,11 @@ pub fn run() {
             set_max_desks,
             read_process_log,
             open_directory,
-            kill_process
+            kill_process,
+            get_session_messages,
+            stage_chat_attachment,
+            send_session_chat,
+            cancel_session_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
