@@ -153,6 +153,7 @@ pub struct SystemStats {
     pub total_api_calls: i64,
     pub today_tokens: i64,
     pub today_tool_calls: i64,
+    pub in_flight_tokens: i64,
     pub model_breakdown: Vec<ModelUsageStat>,
 }
 
@@ -397,17 +398,43 @@ fn extract_bracket_session(trimmed: &str) -> Option<String> {
     }
 }
 
+fn parse_kv_int(line: &str, key: &str) -> Option<i64> {
+    let idx = line.find(key)?;
+    let rest = &line[idx + key.len()..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<i64>().ok()
+}
+
 fn parse_agent_logs(
     home: &Path,
 ) -> (
     Vec<LiveLogEvent>,
     HashMap<String, (String, Option<String>, String)>,
+    HashMap<String, i64>,
 ) {
     let log_path = home.join("logs").join("agent.log");
     let lines = read_tail_lines(&log_path, 48 * 1024);
 
     let mut events = Vec::new();
     let mut latest_by_session: HashMap<String, (String, Option<String>, String)> = HashMap::new();
+    let mut turn_tokens_by_session: HashMap<String, i64> = HashMap::new();
+
+    // Forward scan over tail lines to compute un-flushed in-flight tokens for active turns
+    for line in lines.iter() {
+        let trimmed = line.trim();
+        if let Some(sid) = extract_bracket_session(trimmed) {
+            if trimmed.contains("agent.turn_context: conversation turn:")
+                || trimmed.contains("agent.conversation_loop: Turn ended:")
+            {
+                turn_tokens_by_session.insert(sid, 0);
+            } else if trimmed.contains("agent.conversation_loop: API call") {
+                let in_tok = parse_kv_int(trimmed, "in=").unwrap_or(0);
+                let out_tok = parse_kv_int(trimmed, "out=").unwrap_or(0);
+                let entry = turn_tokens_by_session.entry(sid).or_insert(0);
+                *entry += in_tok + out_tok;
+            }
+        }
+    }
 
     for line in lines.iter().rev().take(120) {
         let trimmed = line.trim();
@@ -471,7 +498,7 @@ fn parse_agent_logs(
         }
     }
 
-    (events, latest_by_session)
+    (events, latest_by_session, turn_tokens_by_session)
 }
 
 fn parse_error_logs(home: &Path) -> (Vec<ErrorAlert>, HashMap<String, String>) {
@@ -660,6 +687,7 @@ fn empty_system_stats() -> SystemStats {
         total_api_calls: 0,
         today_tokens: 0,
         today_tool_calls: 0,
+        in_flight_tokens: 0,
         model_breakdown: Vec::new(),
     }
 }
@@ -814,7 +842,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
 
     let gateway = read_gateway_status(&home);
     let processes = read_processes(&home);
-    let (events, latest_logs) = parse_agent_logs(&home);
+    let (events, latest_logs, turn_tokens_by_session) = parse_agent_logs(&home);
     let (errors, error_by_session) = parse_error_logs(&home);
     let cron_jobs = read_cron_jobs(&home);
     let kanban_tasks = read_kanban_tasks(&home);
@@ -856,7 +884,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
         };
     };
     let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
-    let stats = read_system_stats(&conn, now);
+    let mut stats = read_system_stats(&conn, now);
 
     // 1. Active turn leases
     let mut active_leases: HashSet<String> = HashSet::new();
@@ -867,6 +895,13 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             }
         }
     }
+
+    // Add live un-flushed tokens for active leased turns from agent.log
+    let in_flight: i64 = active_leases
+        .iter()
+        .filter_map(|sid| turn_tokens_by_session.get(sid))
+        .sum();
+    stats.in_flight_tokens = in_flight;
 
     // 2. Recent sessions
     let mut agents: Vec<AgentNode> = Vec::new();

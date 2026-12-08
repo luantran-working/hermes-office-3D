@@ -27,6 +27,7 @@ import {
   formatRelativeTime,
   getStatusMeta,
 } from '../../utils/labLayout';
+import { useLiveTokenCounter } from '../../hooks/useLiveTokenCounter';
 
 interface InspectorAndStreamPanelProps {
   selectedAgent: AgentNode | null;
@@ -87,7 +88,9 @@ export function InspectorAndStreamPanel({
     );
   });
 
-  const totalTokens = stats.total_input_tokens + stats.total_output_tokens;
+  const totalTokens =
+    stats.total_input_tokens + stats.total_output_tokens + stats.in_flight_tokens;
+  const { displayValue: animatedTotalTokens } = useLiveTokenCounter(totalTokens);
   const cacheRate =
     stats.total_input_tokens > 0
       ? Math.min(100, (stats.total_cache_read_tokens / stats.total_input_tokens) * 100)
@@ -422,7 +425,7 @@ export function InspectorAndStreamPanel({
                 className="mono"
                 style={{ fontSize: '22px', fontWeight: 800, color: '#0ea5e9', marginTop: '6px' }}
               >
-                {totalTokens.toLocaleString('en-US')}
+                {animatedTotalTokens.toLocaleString('en-US')}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-soft)', marginTop: '4px' }}>
                 In: <strong className="mono">{formatCompactTokens(stats.total_input_tokens)}</strong> · Out:{' '}

@@ -133,6 +133,7 @@ export interface SystemStats {
   total_api_calls: number;
   today_tokens: number;
   today_tool_calls: number;
+  in_flight_tokens: number;
   model_breakdown: ModelUsageStat[];
 }
 

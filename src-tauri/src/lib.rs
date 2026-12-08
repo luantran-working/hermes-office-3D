@@ -50,7 +50,7 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
         let limit = max_desks.load(Ordering::Relaxed);
         let snapshot = collect_snapshot(limit);
         let _ = app.emit("lab-snapshot", &snapshot);
-        thread::sleep(Duration::from_millis(900));
+        thread::sleep(Duration::from_millis(400));
     });
 }
 

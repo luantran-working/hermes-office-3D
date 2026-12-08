@@ -359,7 +359,8 @@ export function drawTelemetryBoard(
   ctx.font = '700 13px "Geist Mono Variable", monospace';
   ctx.fillText('REALTIME', w - 100, 34);
 
-  const totalTokens = stats.total_input_tokens + stats.total_output_tokens;
+  const totalTokens =
+    stats.total_input_tokens + stats.total_output_tokens + stats.in_flight_tokens;
   const cacheRate =
     stats.total_input_tokens > 0
       ? Math.min(100, (stats.total_cache_read_tokens / stats.total_input_tokens) * 100)

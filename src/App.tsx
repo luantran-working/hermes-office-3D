@@ -25,6 +25,7 @@ import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPane
 import { getTranslations } from './utils/i18n';
 import { formatCompactTokens } from './utils/labLayout';
 import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
+import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 
 function isTauriEnv(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -59,6 +60,7 @@ const EMPTY_SNAPSHOT: LabSnapshot = {
     total_api_calls: 0,
     today_tokens: 0,
     today_tool_calls: 0,
+    in_flight_tokens: 0,
     model_breakdown: [],
   },
   collected_at: 0,
@@ -154,7 +156,12 @@ export function App() {
 
   const errorAgentCount = snapshot.agents.filter((a) => a.has_error).length;
   const systemTotalTokens =
-    snapshot.stats.total_input_tokens + snapshot.stats.total_output_tokens;
+    snapshot.stats.total_input_tokens +
+    snapshot.stats.total_output_tokens +
+    snapshot.stats.in_flight_tokens;
+
+  const { displayValue: liveTokens, tokensPerSec, isFlowing } =
+    useLiveTokenCounter(systemTotalTokens);
 
   const handleSelectAgent = (id: string | null) => {
     setSelectedAgentId(id);
@@ -224,12 +231,30 @@ export function App() {
             <button
               type="button"
               className="pill mono"
-              style={{ cursor: 'pointer', color: '#0ea5e9', borderColor: 'rgba(14,165,233,0.35)' }}
+              style={{
+                cursor: 'pointer',
+                color: '#0ea5e9',
+                borderColor:
+                  isFlowing || activeCount > 0
+                    ? 'rgba(14, 165, 233, 0.65)'
+                    : 'rgba(14,165,233,0.35)',
+              }}
               onClick={() => handleCameraPreset('telemetry')}
               title={tr.tipTokensPill}
             >
+              {(isFlowing || activeCount > 0) && (
+                <span
+                  className="status-dot pulse"
+                  style={{ background: '#38bdf8' }}
+                />
+              )}
               <Cpu size={11} />
-              {formatCompactTokens(systemTotalTokens)}
+              <span>{liveTokens.toLocaleString('en-US')}</span>
+              {tokensPerSec > 0 && (
+                <span style={{ color: '#10b981', fontSize: '10px' }}>
+                  +{tokensPerSec}/s
+                </span>
+              )}
             </button>
 
             {errorAgentCount > 0 && (
@@ -449,7 +474,12 @@ export function App() {
             </span>
             <span className="stat-item">
               {tr.statTotalTokens}:{' '}
-              <strong className="mono">{formatCompactTokens(systemTotalTokens)}</strong>
+              <strong className="mono">{liveTokens.toLocaleString('en-US')}</strong>
+              {snapshot.stats.in_flight_tokens > 0 && (
+                <span className="mono" style={{ color: '#10b981', marginLeft: '5px' }}>
+                  (+{formatCompactTokens(snapshot.stats.in_flight_tokens)} live)
+                </span>
+              )}
             </span>
           </div>
 
