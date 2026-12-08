@@ -822,3 +822,97 @@ textarea {
   border: 1px solid rgba(56, 189, 248, 0.4);
   flex-shrink: 0;
 }
+
+/* ---------------------------------------------------------------------------
+   Compact layout — phone browser preview and the Android build.
+   Panels become a stacked, scrollable sheet instead of a fixed two-rail HUD.
+--------------------------------------------------------------------------- */
+.app-shell.compact .hud-layer {
+  padding: 8px;
+}
+
+.app-shell.compact .top-bar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-height: 40px;
+  padding: 6px 10px;
+}
+
+.app-shell.compact .brand-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.app-shell.compact .brand-title {
+  font-size: 11.5px;
+}
+
+.app-shell.compact .brand-group {
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 4px;
+}
+
+.app-shell.compact .bubble-3d {
+  display: none;
+}
+
+.app-shell.compact .hud-actions {
+  flex-wrap: wrap;
+  row-gap: 5px;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.app-shell.compact .seg-btn {
+  padding: 3px 7px;
+  font-size: 10.5px;
+}
+
+.app-shell.compact .middle-grid {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+  overflow-y: auto;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.app-shell.compact .left-rail,
+.app-shell.compact .right-rail {
+  width: 100%;
+  max-height: 34vh;
+  flex-shrink: 0;
+}
+
+.app-shell.compact .right-rail {
+  max-height: 52vh;
+}
+
+.app-shell.compact .bottom-bar {
+  padding: 6px 10px;
+}
+
+.app-shell.compact .bottom-bar .stats-row {
+  gap: 10px;
+  font-size: 10.5px;
+}
+
+.app-shell.compact .dialog-modal {
+  width: 100%;
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 760px) {
+  .app-shell.compact .bottom-bar {
+    display: none;
+  }
+
+  .app-shell.compact .left-rail,
+  .app-shell.compact .right-rail {
+    max-height: 40vh;
+  }
+}

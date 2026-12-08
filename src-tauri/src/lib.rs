@@ -1,4 +1,6 @@
 mod hermes;
+#[cfg(desktop)]
+mod bridge;
 
 use hermes::{
     cancel_chat_run, collect_snapshot, create_kanban_task_entry, kill_tracked_process,
@@ -11,7 +13,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+#[cfg(desktop)]
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -97,6 +101,7 @@ fn save_lab_screenshot(bytes: Vec<u8>) -> Result<String, String> {
     save_lab_screenshot_png(&bytes)
 }
 
+#[cfg(desktop)]
 fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -105,6 +110,7 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 fn setup_system_tray(app: &AppHandle) -> tauri::Result<()> {
     let show_item = MenuItemBuilder::with_id("show", "Show Hermes Labs 3D").build(app)?;
     let hide_item = MenuItemBuilder::with_id("hide", "Hide to Tray").build(app)?;
@@ -152,6 +158,7 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
         let snapshot = collect_snapshot(limit);
 
         // Update tray tooltip with live active/error counts
+        #[cfg(desktop)]
         if let Some(tray) = app.tray_by_id("main-tray") {
             let active = snapshot
                 .agents
@@ -176,6 +183,8 @@ pub fn run() {
     let max_desks = Arc::new(AtomicUsize::new(12));
     let active_chat_pids = Arc::new(Mutex::new(HashMap::new()));
     let poller_desks = Arc::clone(&max_desks);
+    #[cfg(desktop)]
+    let bridge_desks = Arc::clone(&max_desks);
 
     tauri::Builder::default()
         .manage(PollerConfig {
@@ -183,7 +192,11 @@ pub fn run() {
             active_chat_pids,
         })
         .setup(move |app| {
-            let _ = setup_system_tray(app.handle());
+            #[cfg(desktop)]
+            {
+                let _ = setup_system_tray(app.handle());
+                bridge::start(bridge_desks);
+            }
             start_telemetry_poller(app.handle().clone(), poller_desks);
             Ok(())
         })

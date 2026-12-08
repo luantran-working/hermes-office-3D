@@ -42,6 +42,7 @@ interface SessionChatPanelProps {
   launchRequest?: ChatLaunchRequest | null;
   onConsumeLaunchRequest?: () => void;
   onRefresh: () => void;
+  commandsAvailable?: boolean;
 }
 
 function isImageFileName(name: string): boolean {
@@ -60,6 +61,7 @@ export function SessionChatPanel({
   launchRequest,
   onConsumeLaunchRequest,
   onRefresh,
+  commandsAvailable = true,
 }: SessionChatPanelProps) {
   const tr = getTranslations(lang);
   const [history, setHistory] = useState<ChatMessageItem[]>([]);
@@ -245,6 +247,18 @@ export function SessionChatPanel({
   const handleSend = async () => {
     const text = prompt.trim();
     if ((!text && attachments.length === 0) || activeRunId) return;
+
+    if (!commandsAvailable) {
+      setLiveBubbles((prev) => [
+        ...prev,
+        {
+          id: `preview_${Date.now()}`,
+          role: 'error',
+          text: 'Chat needs the desktop app (Tauri). This preview is read-only telemetry.',
+        },
+      ]);
+      return;
+    }
 
     const attachmentPaths = attachments.map((a) => a.path);
     const imagePreviews = attachments

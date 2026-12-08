@@ -38,10 +38,17 @@ import { formatCompactTokens } from './utils/labLayout';
 import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 import { playNotificationChime } from './utils/soundEffects';
-
-function isTauriEnv(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-}
+import {
+  describeBridgeBase,
+  fetchBridgeSnapshot,
+  isTauriEnv,
+  persistBridgeBase,
+  probeBridge,
+  resolveBridgeBase,
+  startDemoFeed,
+  subscribeBridge,
+  type DataMode,
+} from './utils/snapshotSource';
 
 const EMPTY_SNAPSHOT: LabSnapshot = {
   hermes_home: 'Connecting to local Hermes...',
@@ -100,6 +107,19 @@ export function App() {
 
   const tauriAvailable = isTauriEnv();
   const tr = getTranslations(settings.language);
+  const [dataMode, setDataMode] = useState<DataMode>(tauriAvailable ? 'tauri' : 'demo');
+  const [feedStatus, setFeedStatus] = useState<'live' | 'polling' | 'lost' | 'demo'>(
+    tauriAvailable ? 'live' : 'demo'
+  );
+  const [bridgeBase, setBridgeBase] = useState(() => resolveBridgeBase());
+  const [bridgeInput, setBridgeInput] = useState(() => resolveBridgeBase());
+  const [feedEpoch, setFeedEpoch] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth
+  );
+  // Chat / terminal / kanban commands only exist inside the Tauri runtime.
+  const commandsAvailable = dataMode === 'tauri';
+  const compactViewport = viewportWidth < 900;
 
   useEffect(() => {
     saveLabSettings(settings);
@@ -132,6 +152,64 @@ export function App() {
       if (unlistenFn) unlistenFn();
     };
   }, [tauriAvailable]);
+
+  // Browser preview / Android shell: read telemetry from the desktop bridge over
+  // Tailscale when it answers, otherwise keep the lab alive with simulated data.
+  useEffect(() => {
+    if (tauriAvailable) return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+
+    const connect = async () => {
+      const base = resolveBridgeBase();
+      setBridgeBase(base);
+      const reachable = await probeBridge(base);
+      if (disposed) return;
+      if (reachable) {
+        setDataMode('bridge');
+        setFeedStatus('live');
+        try {
+          const initial = await fetchBridgeSnapshot(base);
+          if (!disposed) setSnapshot(initial);
+        } catch {
+          // the stream/subscription below retries on its own
+        }
+        stop = subscribeBridge(
+          base,
+          (next) => {
+            if (!disposed) setSnapshot(next);
+          },
+          (status) => {
+            if (!disposed) setFeedStatus(status);
+          }
+        );
+      } else {
+        setDataMode('demo');
+        setFeedStatus('demo');
+        stop = startDemoFeed((next) => {
+          if (!disposed) setSnapshot(next);
+        });
+      }
+    };
+
+    void connect();
+    return () => {
+      disposed = true;
+      if (stop) stop();
+    };
+  }, [tauriAvailable, feedEpoch]);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Phones and narrow windows start on the 3D view; the HUD is one tap away.
+  useEffect(() => {
+    if (window.innerWidth >= 900) return;
+    setSettings((prev) => (prev.showHudPanels ? { ...prev, showHudPanels: false } : prev));
+  }, []);
 
   // Sound alerts on turn completion or new errors
   useEffect(() => {
@@ -331,11 +409,21 @@ export function App() {
   };
 
   const handleRefresh = useCallback(() => {
-    if (!tauriAvailable) return;
-    invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
-      .then((snap) => setSnapshot(snap))
-      .catch(console.error);
-  }, [tauriAvailable, settings.maxDesks]);
+    if (tauriAvailable) {
+      invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
+        .then((snap) => setSnapshot(snap))
+        .catch(console.error);
+      return;
+    }
+    if (dataMode === 'bridge') {
+      fetchBridgeSnapshot(resolveBridgeBase())
+        .then((snap) => setSnapshot(snap))
+        .catch((err) => showToast(String(err)));
+      return;
+    }
+    // Demo feed refreshes itself every 1.5s; force one frame now.
+    setSnapshot((prev) => ({ ...prev }));
+  }, [tauriAvailable, dataMode, settings.maxDesks, showToast]);
 
   const handleCaptureScreenshot = async () => {
     if (!captureFnRef.current) return;
@@ -360,8 +448,30 @@ export function App() {
     }
   };
 
+  const modeLabel = tauriAvailable
+    ? snapshot.gateway.running
+      ? tr.online
+      : tr.offline
+    : dataMode === 'bridge'
+      ? feedStatus === 'polling'
+        ? 'BRIDGE · POLL'
+        : feedStatus === 'lost'
+          ? 'BRIDGE · LOST'
+          : 'BRIDGE LIVE'
+      : 'DEMO DATA';
+
+  const modeTitle = tauriAvailable
+    ? `Live Hermes · ${snapshot.hermes_home}`
+    : dataMode === 'bridge'
+      ? `Telemetry bridge · ${describeBridgeBase(bridgeBase)}`
+      : 'Simulated telemetry — no desktop bridge reachable';
+
   return (
-    <div className="app-shell" data-theme={settings.theme}>
+    <div
+      className={`app-shell ${compactViewport ? 'compact' : ''}`}
+      data-theme={settings.theme}
+      data-mode={dataMode}
+    >
       {/* Fullscreen 3D Lab Viewport */}
       <div className="canvas-layer">
         <LabScene
@@ -377,12 +487,13 @@ export function App() {
           onRegisterCapture={(fn) => {
             captureFnRef.current = fn;
           }}
-          showAllBubbles={settings.showAllBubbles}
+          showAllBubbles={settings.showAllBubbles && !compactViewport}
           showDrone={settings.showDrone}
           showPets={settings.showPets}
           autoRotate={settings.autoRotate}
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
+          quality={compactViewport ? 'lite' : 'high'}
         />
       </div>
 
@@ -398,23 +509,37 @@ export function App() {
 
             <span
               className="pill"
-              title={`${tauriAvailable ? 'Live Hermes' : tr.notConnected} · ${snapshot.hermes_home}`}
+              title={`${modeTitle}`}
               style={{
-                color: snapshot.gateway.running ? '#10b981' : '#64748b',
-                borderColor: snapshot.gateway.running
-                  ? 'rgba(16, 185, 129, 0.35)'
-                  : 'var(--panel-border)',
+                color: !tauriAvailable
+                  ? dataMode === 'bridge'
+                    ? '#0ea5e9'
+                    : '#f59e0b'
+                  : snapshot.gateway.running
+                    ? '#10b981'
+                    : '#64748b',
+                borderColor: !tauriAvailable
+                  ? dataMode === 'bridge'
+                    ? 'rgba(14, 165, 233, 0.45)'
+                    : 'rgba(245, 158, 11, 0.45)'
+                  : snapshot.gateway.running
+                    ? 'rgba(16, 185, 129, 0.35)'
+                    : 'var(--panel-border)',
               }}
             >
               <span
-                className={`status-dot ${snapshot.gateway.running ? 'pulse' : ''}`}
+                className={`status-dot ${snapshot.gateway.running && tauriAvailable ? 'pulse' : ''}`}
                 style={{
-                  background: snapshot.gateway.running ? '#10b981' : '#64748b',
+                  background: !tauriAvailable
+                    ? dataMode === 'bridge'
+                      ? '#0ea5e9'
+                      : '#f59e0b'
+                    : snapshot.gateway.running
+                      ? '#10b981'
+                      : '#64748b',
                 }}
               />
-              {tauriAvailable
-                ? `${snapshot.gateway.running ? tr.online : tr.offline}${snapshot.gateway.version ? ` v${snapshot.gateway.version}` : ''}`
-                : tr.notConnected}
+              {modeLabel}
             </span>
 
             <button
@@ -614,6 +739,7 @@ export function App() {
                 onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
                 onFocusCronStation={() => handleCameraPreset('cron')}
                 onRefresh={handleRefresh}
+                commandsAvailable={commandsAvailable}
               />
             </div>
           </div>
@@ -805,6 +931,49 @@ export function App() {
                 ))}
               </div>
             </div>
+
+            {!tauriAvailable && (
+              <div
+                className="setting-row"
+                style={{
+                  cursor: 'default',
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  gap: '6px',
+                }}
+              >
+                <label htmlFor="bridge-url" style={{ fontSize: '12px' }}>
+                  Telemetry bridge (Tailscale)
+                </label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    id="bridge-url"
+                    className="search-box mono"
+                    style={{ flex: 1, minWidth: 0 }}
+                    value={bridgeInput}
+                    placeholder="https://may-cong-ty-iit.tail30ae8f.ts.net"
+                    onChange={(e) => setBridgeInput(e.target.value)}
+                    onBlur={() => setBridgeInput(resolveBridgeBase())}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '6px 10px' }}
+                    onClick={() => {
+                      persistBridgeBase(bridgeInput);
+                      setBridgeBase(resolveBridgeBase());
+                      setFeedEpoch((prev) => prev + 1);
+                      setSettingsOpen(false);
+                    }}
+                  >
+                    Connect
+                  </button>
+                </div>
+                <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                  Mode {dataMode.toUpperCase()} · {describeBridgeBase(bridgeBase)}
+                </span>
+              </div>
+            )}
 
             <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
               <button

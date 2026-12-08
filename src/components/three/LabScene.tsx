@@ -40,6 +40,7 @@ interface LabSceneProps {
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
+  quality?: 'high' | 'lite';
 }
 
 function CameraRig({
@@ -131,7 +132,9 @@ export function LabScene({
   autoRotate,
   hideIdle,
   cameraPreset,
+  quality = 'high',
 }: LabSceneProps) {
+  const lite = quality === 'lite';
   const visibleAgents = useMemo(() => {
     return snapshot.agents.filter((a) => {
       if (projectFilter && a.project_name !== projectFilter) return false;
@@ -165,9 +168,9 @@ export function LabScene({
 
   return (
     <Canvas
-      shadows
-      dpr={[1, 2]}
-      gl={{ preserveDrawingBuffer: true }}
+      shadows={!lite}
+      dpr={lite ? 1 : [1, 2]}
+      gl={{ preserveDrawingBuffer: true, antialias: !lite }}
       camera={{ position: [0, 9.6, 12.6], fov: 44 }}
       onCreated={({ gl }) => {
         onRegisterCapture?.(() => {
@@ -193,8 +196,8 @@ export function LabScene({
         intensity={isDark ? 0.95 : 1.95}
         color={isDark ? '#93c5fd' : '#fffbeb'}
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        shadow-mapSize-width={lite ? 1024 : 2048}
+        shadow-mapSize-height={lite ? 1024 : 2048}
         shadow-camera-near={1}
         shadow-camera-far={55}
         shadow-camera-left={-20}

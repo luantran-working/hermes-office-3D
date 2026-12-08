@@ -49,6 +49,7 @@ interface InspectorAndStreamPanelProps {
   onFocusTelemetryBoard: () => void;
   onFocusCronStation: () => void;
   onRefresh: () => void;
+  commandsAvailable?: boolean;
 }
 
 export function InspectorAndStreamPanel({
@@ -69,6 +70,7 @@ export function InspectorAndStreamPanel({
   onFocusTelemetryBoard,
   onFocusCronStation,
   onRefresh,
+  commandsAvailable = true,
 }: InspectorAndStreamPanelProps) {
   const [tab, setTab] = useState<'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
 
@@ -258,6 +260,7 @@ export function InspectorAndStreamPanel({
           launchRequest={launchRequest}
           onConsumeLaunchRequest={onConsumeLaunchRequest}
           onRefresh={onRefresh}
+          commandsAvailable={commandsAvailable}
         />
       ) : (
       <div className="scroll-area" style={{ padding: '10px 12px' }}>

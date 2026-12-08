@@ -2,6 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const host = process.env.TAURI_DEV_HOST;
+const BRIDGE_TARGET = process.env.HERMES_LABS_BRIDGE_URL || 'http://127.0.0.1:4789';
+
+const bridgeProxy = {
+  '/api': {
+    target: BRIDGE_TARGET,
+    changeOrigin: true,
+  },
+};
 
 export default defineConfig({
   plugins: [react()],
@@ -29,8 +37,16 @@ export default defineConfig({
           port: 1421,
         }
       : undefined,
+    proxy: bridgeProxy,
+    allowedHosts: ['.ts.net', '.tailscale.net', 'localhost', '127.0.0.1'],
     watch: {
       ignored: ['**/src-tauri/**'],
     },
+  },
+  preview: {
+    port: 4173,
+    strictPort: true,
+    allowedHosts: ['.ts.net', '.tailscale.net', 'localhost', '127.0.0.1'],
+    proxy: bridgeProxy,
   },
 });
