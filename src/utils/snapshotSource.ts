@@ -53,6 +53,31 @@ export function describeBridgeBase(base: string): string {
   return base || `${window.location.origin} (same origin)`;
 }
 
+/**
+ * Bases to probe in order: explicit override (query/localStorage), then the
+ * build-time default (used by the Android build), then same-origin (the
+ * Tailscale preview, where vite proxies `/api` to the desktop bridge).
+ */
+export function bridgeCandidates(): string[] {
+  const list: string[] = [];
+  const push = (value: string) => {
+    if (!list.includes(value)) list.push(value);
+  };
+
+  try {
+    const fromQuery = new URLSearchParams(window.location.search).get('bridge');
+    if (fromQuery !== null) push(normalizeBase(fromQuery));
+    const stored = window.localStorage.getItem(BRIDGE_KEY);
+    if (stored) push(normalizeBase(stored));
+  } catch {
+    // storage blocked — keep going with build-time / same-origin
+  }
+
+  push(normalizeBase((import.meta.env.VITE_BRIDGE_URL as string | undefined) ?? ''));
+  push('');
+  return list;
+}
+
 async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);

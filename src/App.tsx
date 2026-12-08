@@ -39,6 +39,7 @@ import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsS
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 import { playNotificationChime } from './utils/soundEffects';
 import {
+  bridgeCandidates,
   describeBridgeBase,
   fetchBridgeSnapshot,
   isTauriEnv,
@@ -161,10 +162,21 @@ export function App() {
     let stop: (() => void) | undefined;
 
     const connect = async () => {
-      const base = resolveBridgeBase();
-      setBridgeBase(base);
-      const reachable = await probeBridge(base);
+      let base = resolveBridgeBase();
+      let reachable = await probeBridge(base);
+      if (!reachable) {
+        for (const candidate of bridgeCandidates()) {
+          if (disposed) return;
+          if (candidate === base) continue;
+          if (await probeBridge(candidate)) {
+            base = candidate;
+            reachable = true;
+            break;
+          }
+        }
+      }
       if (disposed) return;
+      setBridgeBase(base);
       if (reachable) {
         setDataMode('bridge');
         setFeedStatus('live');
