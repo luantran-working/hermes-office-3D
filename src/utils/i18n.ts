@@ -28,7 +28,24 @@ export interface Translations {
   settingShowHud: string;
   settingHideIdle: string;
   settingMaxDesks: string;
+  settingSound: string;
+  settingScreenshot: string;
   settingRefreshNow: string;
+  allProjects: string;
+  newTaskBtn: string;
+  newModalTitle: string;
+  newSessionTab: string;
+  newKanbanTab: string;
+  fieldTitle: string;
+  fieldPrompt: string;
+  fieldProjectDir: string;
+  fieldModel: string;
+  fieldPriority: string;
+  createTaskAction: string;
+  startSessionAction: string;
+  terminalFocusTitle: string;
+  copiedLabel: string;
+  screenshotSavedMsg: (path: string) => string;
 
   // Roster panel
   agentsTitle: (shown: number, total: number) => string;
@@ -155,7 +172,24 @@ const EN: Translations = {
   settingShowHud: 'Side HUD Panels (H)',
   settingHideIdle: 'Hide Idle Desks',
   settingMaxDesks: 'Max Workstations',
+  settingSound: 'Sound Alerts',
+  settingScreenshot: 'Capture 3D Screenshot',
   settingRefreshNow: 'Refresh Data Now',
+  allProjects: 'All Projects',
+  newTaskBtn: 'New',
+  newModalTitle: 'Launch Agent / Kanban Task',
+  newSessionTab: 'New Agent Session',
+  newKanbanTab: 'New Kanban Task',
+  fieldTitle: 'Task title',
+  fieldPrompt: 'Prompt / Instructions',
+  fieldProjectDir: 'Workspace directory (optional)',
+  fieldModel: 'Model (optional)',
+  fieldPriority: 'Priority',
+  createTaskAction: 'Create Kanban Task',
+  startSessionAction: 'Launch Agent',
+  terminalFocusTitle: 'Live Workstation Focus',
+  copiedLabel: 'Copied',
+  screenshotSavedMsg: (p) => `Saved screenshot: ${p}`,
 
   agentsTitle: (shown, total) => `Agents (${shown}/${total})`,
   hideIdle: 'Active',
@@ -274,7 +308,24 @@ const VI: Translations = {
   settingShowHud: 'Hiện bảng 2 bên (H)',
   settingHideIdle: 'Ẩn bàn đang nghỉ',
   settingMaxDesks: 'Số bàn tối đa',
+  settingSound: 'Âm thanh thông báo',
+  settingScreenshot: 'Chụp ảnh phòng Lab 3D',
   settingRefreshNow: 'Làm mới dữ liệu ngay',
+  allProjects: 'Tất cả dự án',
+  newTaskBtn: 'Tạo mới',
+  newModalTitle: 'Khởi chạy Agent / Tạo Task Kanban',
+  newSessionTab: 'Phiên Agent mới',
+  newKanbanTab: 'Task Kanban mới',
+  fieldTitle: 'Tiêu đề task',
+  fieldPrompt: 'Nội dung yêu cầu / Prompt',
+  fieldProjectDir: 'Thư mục dự án (tùy chọn)',
+  fieldModel: 'Model (tùy chọn)',
+  fieldPriority: 'Độ ưu tiên',
+  createTaskAction: 'Thêm vào Kanban',
+  startSessionAction: 'Chạy Agent',
+  terminalFocusTitle: 'Màn hình chi tiết nhân viên',
+  copiedLabel: 'Đã copy',
+  screenshotSavedMsg: (p) => `Đã lưu ảnh: ${p}`,
 
   agentsTitle: (shown, total) => `Nhân viên (${shown}/${total})`,
   hideIdle: 'Đang chạy',

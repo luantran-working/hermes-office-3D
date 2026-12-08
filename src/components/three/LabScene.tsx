@@ -28,9 +28,12 @@ interface LabSceneProps {
   theme: ThemeMode;
   lang: Language;
   selectedAgentId: string | null;
+  projectFilter: string | null;
   onSelectAgent: (id: string | null) => void;
+  onInspectTerminal: (id: string) => void;
   onFocusTelemetry: () => void;
   onFocusCron: () => void;
+  onRegisterCapture?: (fn: () => Promise<Blob | null>) => void;
   showAllBubbles: boolean;
   showDrone: boolean;
   showPets: boolean;
@@ -116,9 +119,12 @@ export function LabScene({
   theme,
   lang,
   selectedAgentId,
+  projectFilter,
   onSelectAgent,
+  onInspectTerminal,
   onFocusTelemetry,
   onFocusCron,
+  onRegisterCapture,
   showAllBubbles,
   showDrone,
   showPets,
@@ -127,16 +133,18 @@ export function LabScene({
   cameraPreset,
 }: LabSceneProps) {
   const visibleAgents = useMemo(() => {
-    if (!hideIdle) return snapshot.agents;
-    return snapshot.agents.filter(
-      (a) =>
+    return snapshot.agents.filter((a) => {
+      if (projectFilter && a.project_name !== projectFilter) return false;
+      if (!hideIdle) return true;
+      return (
         a.id === selectedAgentId ||
         a.has_error ||
         a.status === 'thinking' ||
         a.status === 'tool_use' ||
         a.status === 'working'
-    );
-  }, [snapshot.agents, hideIdle, selectedAgentId]);
+      );
+    });
+  }, [snapshot.agents, hideIdle, projectFilter, selectedAgentId]);
 
   const placements = useMemo(
     () => computeAgentPositions(visibleAgents),
@@ -159,7 +167,15 @@ export function LabScene({
     <Canvas
       shadows
       dpr={[1, 2]}
+      gl={{ preserveDrawingBuffer: true }}
       camera={{ position: [0, 9.6, 12.6], fov: 44 }}
+      onCreated={({ gl }) => {
+        onRegisterCapture?.(() => {
+          return new Promise<Blob | null>((resolve) => {
+            gl.domElement.toBlob((blob) => resolve(blob), 'image/png');
+          });
+        });
+      }}
       onPointerMissed={() => onSelectAgent(null)}
     >
       <color attach="background" args={[bgColor]} />
@@ -232,6 +248,9 @@ export function LabScene({
       {visibleAgents.map((agent) => {
         const placement = placements.get(agent.id);
         if (!placement) return null;
+        const parentPlacement = agent.parent_session_id
+          ? placements.get(agent.parent_session_id) ?? null
+          : null;
         const isSelected = agent.id === selectedAgentId;
         return (
           <group key={agent.id}>
@@ -242,14 +261,17 @@ export function LabScene({
               theme={theme}
               lang={lang}
               onSelect={(id) => onSelectAgent(id)}
+              onDoubleClick={(id) => onInspectTerminal(id)}
             />
             <AgentCharacter
               agent={agent}
               placement={placement}
+              parentPlacement={parentPlacement}
               selected={isSelected}
               showBubble={showAllBubbles}
               lang={lang}
               onSelect={(id) => onSelectAgent(id)}
+              onDoubleClick={(id) => onInspectTerminal(id)}
             />
           </group>
         );

@@ -3,7 +3,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
   FileText,
-  Image as ImageIcon,
   Paperclip,
   Send,
   Square,
@@ -12,12 +11,14 @@ import {
 } from 'lucide-react';
 import { AgentNode, ChatMessageItem, ChatStreamEvent } from '../../types/hermes';
 import { getTranslations, Language } from '../../utils/i18n';
+import { MarkdownMessage } from './MarkdownMessage';
 
 interface StagedFile {
   name: string;
   size: number;
   path: string;
   isImage: boolean;
+  previewUrl?: string;
 }
 
 interface LiveBubble {
@@ -25,11 +26,21 @@ interface LiveBubble {
   role: 'user' | 'assistant' | 'tool' | 'error';
   text: string;
   toolName?: string | null;
+  imagePreviews?: string[];
+}
+
+export interface ChatLaunchRequest {
+  id: number;
+  prompt: string;
+  model: string | null;
+  cwd: string | null;
 }
 
 interface SessionChatPanelProps {
   selectedAgent: AgentNode | null;
   lang: Language;
+  launchRequest?: ChatLaunchRequest | null;
+  onConsumeLaunchRequest?: () => void;
   onRefresh: () => void;
 }
 
@@ -46,6 +57,8 @@ function formatFileSize(bytes: number): string {
 export function SessionChatPanel({
   selectedAgent,
   lang,
+  launchRequest,
+  onConsumeLaunchRequest,
   onRefresh,
 }: SessionChatPanelProps) {
   const tr = getTranslations(lang);
@@ -64,7 +77,6 @@ export function SessionChatPanel({
 
   const targetSessionId = selectedAgent?.id ?? activeSessionOverride;
 
-  // Load real message history from state.db whenever target session changes
   useEffect(() => {
     setLiveBubbles([]);
     if (!targetSessionId) {
@@ -76,12 +88,33 @@ export function SessionChatPanel({
       .catch((err) => console.error('Failed to load session messages:', err));
   }, [targetSessionId]);
 
-  // Auto-scroll to bottom when messages or live stream update
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history.length, liveBubbles]);
 
-  // Subscribe to streaming JSONL events from Rust hermes chat process
+  // Handle launching a brand new session from LaunchWorkModal
+  useEffect(() => {
+    if (!launchRequest) return;
+    setActiveSessionOverride(null);
+    setHistory([]);
+    setLiveBubbles([{ id: `usr_${Date.now()}`, role: 'user', text: launchRequest.prompt }]);
+    invoke<string>('send_session_chat', {
+      sessionId: null,
+      prompt: launchRequest.prompt,
+      attachmentPaths: [],
+      model: launchRequest.model,
+      cwd: launchRequest.cwd,
+    })
+      .then((runId) => setActiveRunId(runId))
+      .catch((err) => {
+        setLiveBubbles((prev) => [
+          ...prev,
+          { id: `send_err_${Date.now()}`, role: 'error', text: String(err) },
+        ]);
+      });
+    onConsumeLaunchRequest?.();
+  }, [launchRequest, onConsumeLaunchRequest]);
+
   useEffect(() => {
     let unlistenFn: (() => void) | undefined;
     listen<ChatStreamEvent>('hermes-chat-event', (event) => {
@@ -98,10 +131,7 @@ export function SessionChatPanel({
         setLiveBubbles((prev) => {
           const last = prev[prev.length - 1];
           if (last && last.role === 'assistant') {
-            return [
-              ...prev.slice(0, -1),
-              { ...last, text: last.text + ev.text },
-            ];
+            return [...prev.slice(0, -1), { ...last, text: last.text + ev.text }];
           }
           return [
             ...prev,
@@ -115,7 +145,9 @@ export function SessionChatPanel({
             id: `tool_${Date.now()}_${Math.random()}`,
             role: 'tool',
             toolName: ev.tool_name,
-            text: ev.text ? `${ev.tool_name || 'tool'}: ${ev.text}` : `Running ${ev.tool_name || 'tool'}...`,
+            text: ev.text
+              ? `${ev.tool_name || 'tool'}: ${ev.text}`
+              : `Running ${ev.tool_name || 'tool'}...`,
           },
         ]);
       } else if (ev.event_type === 'tool_result') {
@@ -147,7 +179,6 @@ export function SessionChatPanel({
             ];
           });
         }
-        // Sync updated DB history & 3D telemetry
         const sid = ev.session_id || targetSessionId;
         if (sid) {
           invoke<ChatMessageItem[]>('get_session_messages', { sessionId: sid })
@@ -183,19 +214,23 @@ export function SessionChatPanel({
     const arr = Array.from(files);
     for (const file of arr) {
       try {
+        const name = file.name || `paste_${Date.now()}.png`;
+        const isImg = isImageFileName(name);
         const buf = await file.arrayBuffer();
         const bytes = Array.from(new Uint8Array(buf));
         const stagedPath = await invoke<string>('stage_chat_attachment', {
-          fileName: file.name || `paste_${Date.now()}.png`,
+          fileName: name,
           bytes,
         });
+        const previewUrl = isImg ? URL.createObjectURL(file) : undefined;
         setAttachments((prev) => [
           ...prev,
           {
-            name: file.name || 'image.png',
+            name,
             size: file.size,
             path: stagedPath,
-            isImage: isImageFileName(file.name || 'image.png'),
+            isImage: isImg,
+            previewUrl,
           },
         ]);
       } catch (err) {
@@ -212,6 +247,10 @@ export function SessionChatPanel({
     if ((!text && attachments.length === 0) || activeRunId) return;
 
     const attachmentPaths = attachments.map((a) => a.path);
+    const imagePreviews = attachments
+      .filter((a) => a.isImage && a.previewUrl)
+      .map((a) => a.previewUrl!);
+
     const displayMsg =
       attachments.length > 0
         ? `${text ? text + '\n' : ''}${attachments.map((a) => `📎 ${a.name}`).join('  ')}`
@@ -219,7 +258,7 @@ export function SessionChatPanel({
 
     setLiveBubbles((prev) => [
       ...prev,
-      { id: `usr_${Date.now()}`, role: 'user', text: displayMsg },
+      { id: `usr_${Date.now()}`, role: 'user', text: displayMsg, imagePreviews },
     ]);
     setPrompt('');
     setAttachments([]);
@@ -229,6 +268,8 @@ export function SessionChatPanel({
         sessionId: targetSessionId || null,
         prompt: text,
         attachmentPaths,
+        model: null,
+        cwd: null,
       });
       setActiveRunId(runId);
     } catch (err) {
@@ -247,7 +288,6 @@ export function SessionChatPanel({
 
   return (
     <div className="chat-shell">
-      {/* Session Banner */}
       <div
         style={{
           padding: '7px 12px',
@@ -273,7 +313,6 @@ export function SessionChatPanel({
         )}
       </div>
 
-      {/* Scrollable Conversation Thread */}
       <div className="chat-messages">
         {history.length === 0 && liveBubbles.length === 0 ? (
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '24px 12px' }}>
@@ -288,45 +327,72 @@ export function SessionChatPanel({
                   msg.role === 'user' ? 'user' : msg.role === 'tool' ? 'tool' : 'assistant'
                 }`}
               >
-                {msg.role === 'tool' && (
-                  <div
-                    className="mono"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      color: '#f59e0b',
-                      marginBottom: '3px',
-                    }}
-                  >
-                    <Wrench size={10} /> {msg.tool_name || 'tool'}
-                  </div>
+                {msg.role === 'tool' ? (
+                  <>
+                    <div
+                      className="mono"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        color: '#f59e0b',
+                        marginBottom: '3px',
+                      }}
+                    >
+                      <Wrench size={10} /> {msg.tool_name || 'tool'}
+                    </div>
+                    {msg.content}
+                  </>
+                ) : (
+                  <MarkdownMessage text={msg.content} copiedLabel={tr.copiedLabel} />
                 )}
-                {msg.content}
               </div>
             ))}
 
             {liveBubbles.map((b) => (
               <div key={b.id} className={`chat-bubble ${b.role}`}>
-                {b.role === 'tool' && (
-                  <div
-                    className="mono"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      color: '#f59e0b',
-                      marginBottom: '2px',
-                    }}
-                  >
-                    <Wrench size={10} /> {b.toolName || 'tool'}
-                  </div>
+                {b.role === 'tool' ? (
+                  <>
+                    <div
+                      className="mono"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        color: '#f59e0b',
+                        marginBottom: '2px',
+                      }}
+                    >
+                      <Wrench size={10} /> {b.toolName || 'tool'}
+                    </div>
+                    {b.text}
+                  </>
+                ) : (
+                  <>
+                    {b.imagePreviews && b.imagePreviews.length > 0 && (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                        {b.imagePreviews.map((url, ui) => (
+                          <img
+                            key={ui}
+                            src={url}
+                            alt="attachment"
+                            style={{
+                              maxWidth: '140px',
+                              maxHeight: '100px',
+                              borderRadius: '8px',
+                              objectFit: 'cover',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <MarkdownMessage text={b.text} copiedLabel={tr.copiedLabel} />
+                  </>
                 )}
-                {b.text}
               </div>
             ))}
           </>
@@ -334,7 +400,6 @@ export function SessionChatPanel({
         <div ref={scrollEndRef} />
       </div>
 
-      {/* Composer with File Picker, Drag-Drop & Paste */}
       <div
         className={`chat-composer ${dragOver ? 'drag-over' : ''}`}
         onDragOver={(e) => {
@@ -354,8 +419,12 @@ export function SessionChatPanel({
           <div className="chat-attachments">
             {attachments.map((att, idx) => (
               <span key={`${att.path}-${idx}`} className="chat-chip mono">
-                {att.isImage ? <ImageIcon size={11} color="#38bdf8" /> : <FileText size={11} color="#38bdf8" />}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '160px' }}>
+                {att.isImage && att.previewUrl ? (
+                  <img src={att.previewUrl} alt={att.name} className="chat-thumb" />
+                ) : (
+                  <FileText size={12} color="#38bdf8" />
+                )}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '140px' }}>
                   {att.name}
                 </span>
                 <span style={{ color: 'var(--text-muted)' }}>({formatFileSize(att.size)})</span>

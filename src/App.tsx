@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
@@ -9,6 +9,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   Languages,
   MessageSquare,
   Moon,
@@ -19,16 +20,21 @@ import {
   Server,
   Settings,
   Sun,
+  Volume2,
   X,
 } from 'lucide-react';
 import { CameraPreset, LabSnapshot } from './types/hermes';
 import { LabScene } from './components/three/LabScene';
 import { AgentRosterPanel } from './components/hud/AgentRosterPanel';
 import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPanel';
+import { ChatLaunchRequest } from './components/hud/SessionChatPanel';
+import { LaunchWorkModal } from './components/hud/LaunchWorkModal';
+import { TerminalFocusModal } from './components/hud/TerminalFocusModal';
 import { getTranslations } from './utils/i18n';
 import { formatCompactTokens } from './utils/labLayout';
 import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
+import { playNotificationChime } from './utils/soundEffects';
 
 function isTauriEnv(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -51,6 +57,7 @@ const EMPTY_SNAPSHOT: LabSnapshot = {
   delegations: [],
   kanban_tasks: [],
   cron_jobs: [],
+  projects: [],
   errors: [],
   events: [],
   stats: {
@@ -73,14 +80,34 @@ export function App() {
   const [settings, setSettings] = useState<LabSettings>(() => loadLabSettings());
   const [snapshot, setSnapshot] = useState<LabSnapshot>(EMPTY_SNAPSHOT);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>(settings.cameraPreset);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [launchOpen, setLaunchOpen] = useState(false);
+  const [terminalFocusAgentId, setTerminalFocusAgentId] = useState<string | null>(null);
+  const [requestedTab, setRequestedTab] = useState<
+    'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs' | null
+  >(null);
+  const [launchRequest, setLaunchRequest] = useState<ChatLaunchRequest | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const captureFnRef = useRef<(() => Promise<Blob | null>) | null>(null);
+  const prevStatusMapRef = useRef<Map<string, string>>(new Map());
+  const prevErrorCountRef = useRef<number>(0);
+
   const tauriAvailable = isTauriEnv();
   const tr = getTranslations(settings.language);
 
   useEffect(() => {
     saveLabSettings(settings);
   }, [settings]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 3500);
+  }, []);
 
   useEffect(() => {
     if (!tauriAvailable) return;
@@ -103,6 +130,40 @@ export function App() {
     };
   }, [tauriAvailable]);
 
+  // Sound alerts on turn completion or new errors
+  useEffect(() => {
+    if (!snapshot.collected_at) return;
+    const prevMap = prevStatusMapRef.current;
+    if (prevMap.size > 0 && settings.soundEnabled) {
+      let completedChime = false;
+      for (const ag of snapshot.agents) {
+        const old = prevMap.get(ag.id);
+        if (
+          (old === 'thinking' || old === 'tool_use' || old === 'working') &&
+          (ag.status === 'completed' || ag.status === 'idle')
+        ) {
+          completedChime = true;
+          break;
+        }
+      }
+      const errCount = snapshot.agents.filter((a) => a.has_error).length;
+      if (errCount > prevErrorCountRef.current) {
+        playNotificationChime('error');
+      } else if (completedChime) {
+        playNotificationChime('success');
+      }
+      prevErrorCountRef.current = errCount;
+    } else {
+      prevErrorCountRef.current = snapshot.agents.filter((a) => a.has_error).length;
+    }
+
+    const nextMap = new Map<string, string>();
+    for (const ag of snapshot.agents) {
+      nextMap.set(ag.id, ag.status);
+    }
+    prevStatusMapRef.current = nextMap;
+  }, [snapshot, settings.soundEnabled]);
+
   useEffect(() => {
     if (!tauriAvailable) return;
     invoke('set_max_desks', { maxDesks: settings.maxDesks }).catch(console.error);
@@ -120,6 +181,7 @@ export function App() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
@@ -141,6 +203,14 @@ export function App() {
       } else if (e.key.toLowerCase() === 'h') {
         setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }));
       } else if (e.key === 'Escape') {
+        if (terminalFocusAgentId) {
+          setTerminalFocusAgentId(null);
+          return;
+        }
+        if (launchOpen) {
+          setLaunchOpen(false);
+          return;
+        }
         if (settingsOpen) {
           setSettingsOpen(false);
           return;
@@ -151,11 +221,16 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCameraPreset, settingsOpen]);
+  }, [handleCameraPreset, settingsOpen, launchOpen, terminalFocusAgentId]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
     [snapshot.agents, selectedAgentId]
+  );
+
+  const terminalFocusAgent = useMemo(
+    () => snapshot.agents.find((a) => a.id === terminalFocusAgentId) ?? null,
+    [snapshot.agents, terminalFocusAgentId]
   );
 
   const activeCount = snapshot.agents.filter(
@@ -178,11 +253,34 @@ export function App() {
     }
   };
 
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     if (!tauriAvailable) return;
     invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
       .then((snap) => setSnapshot(snap))
       .catch(console.error);
+  }, [tauriAvailable, settings.maxDesks]);
+
+  const handleCaptureScreenshot = async () => {
+    if (!captureFnRef.current) return;
+    const blob = await captureFnRef.current();
+    if (!blob) return;
+    try {
+      if (tauriAvailable) {
+        const buf = await blob.arrayBuffer();
+        const bytes = Array.from(new Uint8Array(buf));
+        const savedPath = await invoke<string>('save_lab_screenshot', { bytes });
+        showToast(tr.screenshotSavedMsg(savedPath));
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `hermes-lab-${Date.now()}.png`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
   };
 
   return (
@@ -194,9 +292,14 @@ export function App() {
           theme={settings.theme}
           lang={settings.language}
           selectedAgentId={selectedAgentId}
+          projectFilter={projectFilter}
           onSelectAgent={handleSelectAgent}
+          onInspectTerminal={(id) => setTerminalFocusAgentId(id)}
           onFocusTelemetry={() => handleCameraPreset('telemetry')}
           onFocusCron={() => handleCameraPreset('cron')}
+          onRegisterCapture={(fn) => {
+            captureFnRef.current = fn;
+          }}
           showAllBubbles={settings.showAllBubbles}
           showDrone={settings.showDrone}
           showPets={settings.showPets}
@@ -324,7 +427,6 @@ export function App() {
 
             <div className="toolbar-sep" />
 
-            {/* Top Bar quick controls: Auto-rotate, Theme, Language, HUD Toggle, Settings */}
             <button
               type="button"
               className={`icon-btn ${settings.autoRotate ? 'active' : ''}`}
@@ -399,6 +501,7 @@ export function App() {
                 selectedAgentId={selectedAgentId}
                 maxDesks={settings.maxDesks}
                 hideIdle={settings.hideIdle}
+                projectFilter={projectFilter}
                 lang={settings.language}
                 onChangeMaxDesks={(n) =>
                   setSettings((prev) => ({ ...prev, maxDesks: n }))
@@ -406,6 +509,8 @@ export function App() {
                 onToggleHideIdle={() =>
                   setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
                 }
+                onChangeProjectFilter={setProjectFilter}
+                onOpenNewModal={() => setLaunchOpen(true)}
                 onSelectAgent={(id) => handleSelectAgent(id)}
               />
             </div>
@@ -421,6 +526,10 @@ export function App() {
                 cronJobs={snapshot.cron_jobs}
                 stats={snapshot.stats}
                 lang={settings.language}
+                requestedTab={requestedTab}
+                launchRequest={launchRequest}
+                onConsumeRequestedTab={() => setRequestedTab(null)}
+                onConsumeLaunchRequest={() => setLaunchRequest(null)}
                 onClearSelection={() => {
                   setSelectedAgentId(null);
                   handleCameraPreset('overview');
@@ -472,6 +581,25 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {/* Toast Notice */}
+      {toast && (
+        <div
+          className="glass-panel mono"
+          style={{
+            position: 'fixed',
+            bottom: '56px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 80,
+            padding: '8px 14px',
+            fontSize: '11.5px',
+            color: '#38bdf8',
+          }}
+        >
+          {toast}
+        </div>
+      )}
 
       {/* Centered Settings Modal Dialog */}
       {settingsOpen && (
@@ -544,6 +672,19 @@ export function App() {
               type="button"
               className="setting-row"
               onClick={() =>
+                setSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+              }
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Volume2 size={14} color="#10b981" /> {tr.settingSound}
+              </span>
+              <span className={`toggle-pill ${settings.soundEnabled ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() =>
                 setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
               }
             >
@@ -572,19 +713,63 @@ export function App() {
               </div>
             </div>
 
-            <button
-              type="button"
-              className="btn active"
-              style={{ justifyContent: 'center', width: '100%', marginTop: '4px', padding: '8px' }}
-              onClick={() => {
-                handleRefresh();
-                setSettingsOpen(false);
-              }}
-            >
-              <RefreshCw size={13} /> {tr.settingRefreshNow}
-            </button>
+            <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, justifyContent: 'center', padding: '8px' }}
+                onClick={() => {
+                  void handleCaptureScreenshot();
+                  setSettingsOpen(false);
+                }}
+              >
+                <ImageIcon size={13} color="#38bdf8" /> {tr.settingScreenshot}
+              </button>
+
+              <button
+                type="button"
+                className="btn active"
+                style={{ flex: 1, justifyContent: 'center', padding: '8px' }}
+                onClick={() => {
+                  handleRefresh();
+                  setSettingsOpen(false);
+                }}
+              >
+                <RefreshCw size={13} /> {tr.settingRefreshNow}
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {/* New Agent Session / Kanban Task Modal */}
+      {launchOpen && (
+        <LaunchWorkModal
+          projects={snapshot.projects}
+          lang={settings.language}
+          onClose={() => setLaunchOpen(false)}
+          onCreatedSession={(prompt, model, cwd) => {
+            setSelectedAgentId(null);
+            setSettings((prev) => ({ ...prev, showHudPanels: true }));
+            setRequestedTab('chat');
+            setLaunchRequest({ id: Date.now(), prompt, model, cwd });
+          }}
+          onCreatedKanbanTask={handleRefresh}
+        />
+      )}
+
+      {/* Double-click Workstation Live Terminal Focus Modal */}
+      {terminalFocusAgent && (
+        <TerminalFocusModal
+          agent={terminalFocusAgent}
+          lang={settings.language}
+          onClose={() => setTerminalFocusAgentId(null)}
+          onOpenChat={(agentId) => {
+            setSelectedAgentId(agentId);
+            setSettings((prev) => ({ ...prev, showHudPanels: true }));
+            setRequestedTab('chat');
+          }}
+        />
       )}
     </div>
   );

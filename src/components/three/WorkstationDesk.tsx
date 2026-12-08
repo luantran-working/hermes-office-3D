@@ -17,6 +17,7 @@ interface WorkstationDeskProps {
   theme: ThemeMode;
   lang: Language;
   onSelect: (id: string) => void;
+  onDoubleClick?: (id: string) => void;
 }
 
 export function WorkstationDesk({
@@ -26,6 +27,7 @@ export function WorkstationDesk({
   theme,
   lang,
   onSelect,
+  onDoubleClick,
 }: WorkstationDeskProps) {
   const ringRef = useRef<THREE.Mesh>(null);
   const beaconRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -115,6 +117,10 @@ export function WorkstationDesk({
       onClick={(e) => {
         e.stopPropagation();
         onSelect(agent.id);
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onDoubleClick?.(agent.id);
       }}
     >
       {/* Floor Status / Error / Selection Ring */}
@@ -260,17 +266,29 @@ export function WorkstationDesk({
         <meshStandardMaterial color={isDark ? '#e2e8f0' : '#0284c7'} roughness={0.4} />
       </mesh>
 
-      {/* Desk Label */}
+      {/* Desk & Project Label */}
       <Text
-        position={[0.66, 0.78, 0.38]}
+        position={[0.62, 0.78, 0.38]}
         rotation={[-Math.PI / 2, 0, 0]}
-        fontSize={0.075}
+        fontSize={0.072}
         color={isDark ? '#94a3b8' : '#475569'}
         anchorX="center"
         anchorY="middle"
       >
         {placement.deskLabel}
       </Text>
+      {agent.project_name && (
+        <Text
+          position={[-0.45, 0.78, 0.38]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          fontSize={0.068}
+          color={agent.project_color || '#38bdf8'}
+          anchorX="center"
+          anchorY="middle"
+        >
+          {agent.project_name.slice(0, 16)}
+        </Text>
+      )}
 
       {/* Ergonomic Swivel Chair */}
       <group position={[0, 0, 0.72]}>

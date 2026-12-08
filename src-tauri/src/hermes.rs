@@ -59,6 +59,8 @@ pub struct AgentNode {
     pub model: String,
     pub parent_session_id: Option<String>,
     pub cwd: Option<String>,
+    pub project_name: Option<String>,
+    pub project_color: Option<String>,
     pub status: String, // "thinking" | "tool_use" | "working" | "idle" | "completed"
     pub current_tool: Option<String>,
     pub current_thought: String,
@@ -74,6 +76,14 @@ pub struct AgentNode {
     pub last_error: Option<String>,
     pub active_processes: Vec<ProcessInfo>,
     pub recent_steps: Vec<AgentStep>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub primary_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,6 +184,7 @@ pub struct LabSnapshot {
     pub delegations: Vec<DelegationInfo>,
     pub kanban_tasks: Vec<KanbanTask>,
     pub cron_jobs: Vec<CronJobInfo>,
+    pub projects: Vec<ProjectInfo>,
     pub errors: Vec<ErrorAlert>,
     pub events: Vec<LiveLogEvent>,
     pub stats: SystemStats,
@@ -840,6 +851,118 @@ pub fn kill_tracked_process(pid: u32) -> Result<(), String> {
     Ok(())
 }
 
+const PROJECT_PALETTE: [&str; 6] = [
+    "#38bdf8", "#818cf8", "#10b981", "#f59e0b", "#ec4899", "#06b6d4",
+];
+
+fn color_for_slug(slug: &str) -> String {
+    let hash: usize = slug.bytes().fold(0usize, |acc, b| acc.wrapping_add(b as usize));
+    PROJECT_PALETTE[hash % PROJECT_PALETTE.len()].to_string()
+}
+
+fn read_projects(home: &Path) -> Vec<ProjectInfo> {
+    let ppath = home.join("projects.db");
+    if !ppath.exists() {
+        return Vec::new();
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let Ok(conn) = Connection::open_with_flags(&ppath, flags) else {
+        return Vec::new();
+    };
+    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+
+    let mut out = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT id, slug, name, color, primary_path FROM projects WHERE COALESCE(archived, 0) = 0",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            let slug = r.get::<_, String>(1)?;
+            let color = r
+                .get::<_, Option<String>>(3)?
+                .filter(|c| !c.trim().is_empty())
+                .unwrap_or_else(|| color_for_slug(&slug));
+            Ok(ProjectInfo {
+                id: r.get::<_, String>(0)?,
+                name: r.get::<_, String>(2)?,
+                color,
+                primary_path: r.get::<_, Option<String>>(4)?,
+            })
+        }) {
+            out.extend(rows.flatten());
+        }
+    }
+
+    if let Ok(mut stmt) = conn.prepare("SELECT root, label FROM discovered_repos LIMIT 12") {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            let root = r.get::<_, String>(0)?;
+            let label = r
+                .get::<_, Option<String>>(1)?
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| {
+                    Path::new(&root)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("repo")
+                        .to_string()
+                });
+            Ok(ProjectInfo {
+                id: format!("repo:{}", label),
+                color: color_for_slug(&label),
+                name: label,
+                primary_path: Some(root),
+            })
+        }) {
+            for p in rows.flatten() {
+                if !out.iter().any(|x| x.name.eq_ignore_ascii_case(&p.name)) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn infer_agent_project(
+    projects: &[ProjectInfo],
+    cwd: Option<&str>,
+    display_name: Option<&str>,
+    name: &str,
+) -> (Option<String>, Option<String>) {
+    if let Some(c) = cwd {
+        let lower_c = c.to_lowercase();
+        for p in projects {
+            if let Some(ref pp) = p.primary_path {
+                if lower_c.starts_with(&pp.to_lowercase()) {
+                    return (Some(p.name.clone()), Some(p.color.clone()));
+                }
+            }
+        }
+        // Extract meaningful folder name if not just C:\Users\admin
+        if !lower_c.ends_with("\\admin") && !lower_c.ends_with("/admin") {
+            if let Some(leaf) = Path::new(c).file_name().and_then(|n| n.to_str()) {
+                let clean = leaf.trim();
+                if !clean.is_empty() && !clean.starts_with("t_") {
+                    return (Some(clean.to_string()), Some(color_for_slug(clean)));
+                }
+            }
+        }
+    }
+
+    // Check Discord channel tag like "#du-an-smart-class-iit"
+    let source_name = display_name.unwrap_or(name);
+    if let Some(idx) = source_name.find("#du-an-") {
+        let tail = source_name[idx + 7..]
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches('/');
+        if !tail.is_empty() {
+            return (Some(tail.to_string()), Some(color_for_slug(tail)));
+        }
+    }
+    (None, None)
+}
+
 pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
     let desk_limit = max_desks.clamp(4, 24) as i64;
     let home = resolve_hermes_home();
@@ -852,6 +975,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
     let (errors, error_by_session) = parse_error_logs(&home);
     let cron_jobs = read_cron_jobs(&home);
     let kanban_tasks = read_kanban_tasks(&home);
+    let mut projects = read_projects(&home);
 
     if !db_path.exists() {
         return LabSnapshot {
@@ -864,6 +988,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             delegations: Vec::new(),
             kanban_tasks,
             cron_jobs,
+            projects,
             errors,
             events,
             stats: empty_system_stats(),
@@ -883,6 +1008,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             delegations: Vec::new(),
             kanban_tasks,
             cron_jobs,
+            projects,
             errors,
             events,
             stats: empty_system_stats(),
@@ -1044,6 +1170,23 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
                     .filter(|s| !s.trim().is_empty())
                     .or_else(|| agent_procs.first().map(|p| p.cwd.clone()).filter(|s| !s.is_empty()));
 
+                let (project_name, project_color) = infer_agent_project(
+                    &projects,
+                    eff_cwd.as_deref(),
+                    display_name.as_deref(),
+                    &name,
+                );
+                if let (Some(ref pn), Some(ref pc)) = (&project_name, &project_color) {
+                    if !projects.iter().any(|p| p.name.eq_ignore_ascii_case(pn)) {
+                        projects.push(ProjectInfo {
+                            id: format!("inferred:{}", pn),
+                            name: pn.clone(),
+                            color: pc.clone(),
+                            primary_path: eff_cwd.clone(),
+                        });
+                    }
+                }
+
                 let last_error = error_by_session.get(&id).cloned();
                 let has_error = last_error.is_some();
 
@@ -1121,6 +1264,8 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
                     model,
                     parent_session_id,
                     cwd: eff_cwd,
+                    project_name,
+                    project_color,
                     status,
                     current_tool,
                     current_thought,
@@ -1213,6 +1358,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
         delegations,
         kanban_tasks,
         cron_jobs,
+        projects,
         errors,
         events,
         stats,
@@ -1349,6 +1495,8 @@ pub fn spawn_session_chat(
     session_id: Option<String>,
     prompt: String,
     attachment_paths: Vec<String>,
+    model: Option<String>,
+    cwd: Option<String>,
 ) -> Result<String, String> {
     let home = resolve_hermes_home();
     let exe = resolve_hermes_exe(&home);
@@ -1380,9 +1528,25 @@ pub fn spawn_session_chat(
 
     let mut cmd = Command::new(&exe);
     cmd.arg("chat");
+    let is_resuming = session_id
+        .as_ref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
     if let Some(ref sid) = session_id {
         if !sid.trim().is_empty() {
             cmd.arg("--resume").arg(sid.trim());
+        }
+    }
+    if !is_resuming {
+        if let Some(ref m) = model {
+            if !m.trim().is_empty() {
+                cmd.arg("--model").arg(m.trim());
+            }
+        }
+        if let Some(ref dir) = cwd {
+            if !dir.trim().is_empty() && Path::new(dir.trim()).is_dir() {
+                cmd.arg("--in").arg(dir.trim());
+            }
         }
     }
     cmd.args(["--query-file", "-", "--format", "stream-json", "--oneshot"]);
@@ -1606,6 +1770,59 @@ pub fn cancel_chat_run(
             .status();
     }
     Ok(())
+}
+
+pub fn create_kanban_task_entry(
+    title: &str,
+    body: &str,
+    priority: i64,
+) -> Result<String, String> {
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return Err("Task title cannot be empty".to_string());
+    }
+    let home = resolve_hermes_home();
+    let kpath = home.join("kanban.db");
+    if !kpath.exists() {
+        return Err("kanban.db not found in Hermes home".to_string());
+    }
+    let conn = Connection::open(&kpath)
+        .map_err(|e| format!("Failed to open kanban.db: {}", e))?;
+    let _ = conn.execute_batch("PRAGMA busy_timeout = 500;");
+
+    let now_secs = now_unix_secs() as i64;
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let task_id = format!("t_{:08x}", (ms & 0xffff_ffff) as u32);
+
+    conn.execute(
+        "INSERT INTO tasks (id, title, body, assignee, status, priority, created_by, created_at)
+         VALUES (?1, ?2, ?3, 'default', 'todo', ?4, 'hermes-labs', ?5)",
+        rusqlite::params![task_id, clean_title, body.trim(), priority, now_secs],
+    )
+    .map_err(|e| format!("Failed to insert kanban task: {}", e))?;
+
+    Ok(task_id)
+}
+
+pub fn save_lab_screenshot_png(bytes: &[u8]) -> Result<String, String> {
+    let base_dir = if let Ok(profile) = std::env::var("USERPROFILE") {
+        PathBuf::from(profile).join("Pictures").join("HermesLabs")
+    } else {
+        resolve_hermes_home().join("cache").join("screenshots")
+    };
+    fs::create_dir_all(&base_dir)
+        .map_err(|e| format!("Failed to create screenshot directory: {}", e))?;
+
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dest = base_dir.join(format!("hermes-lab-{}.png", ms));
+    fs::write(&dest, bytes).map_err(|e| format!("Failed to save screenshot: {}", e))?;
+    Ok(dest.to_string_lossy().to_string())
 }
 
 #[cfg(test)]

@@ -41,6 +41,8 @@ export interface AgentNode {
   model: string;
   parent_session_id: string | null;
   cwd: string | null;
+  project_name: string | null;
+  project_color: string | null;
   status: AgentStatus;
   current_tool: string | null;
   current_thought: string;
@@ -137,6 +139,13 @@ export interface SystemStats {
   model_breakdown: ModelUsageStat[];
 }
 
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  color: string;
+  primary_path: string | null;
+}
+
 export interface LabSnapshot {
   hermes_home: string;
   hermes_found: boolean;
@@ -147,6 +156,7 @@ export interface LabSnapshot {
   delegations: DelegationInfo[];
   kanban_tasks: KanbanTask[];
   cron_jobs: CronJobInfo[];
+  projects: ProjectInfo[];
   errors: ErrorAlert[];
   events: LiveLogEvent[];
   stats: SystemStats;

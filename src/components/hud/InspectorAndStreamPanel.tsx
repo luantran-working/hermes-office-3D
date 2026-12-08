@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity,
@@ -29,7 +29,7 @@ import {
   getStatusMeta,
 } from '../../utils/labLayout';
 import { useLiveTokenCounter } from '../../hooks/useLiveTokenCounter';
-import { SessionChatPanel } from './SessionChatPanel';
+import { ChatLaunchRequest, SessionChatPanel } from './SessionChatPanel';
 
 interface InspectorAndStreamPanelProps {
   selectedAgent: AgentNode | null;
@@ -41,6 +41,10 @@ interface InspectorAndStreamPanelProps {
   cronJobs: CronJobInfo[];
   stats: SystemStats;
   lang: Language;
+  requestedTab?: 'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs' | null;
+  launchRequest?: ChatLaunchRequest | null;
+  onConsumeRequestedTab?: () => void;
+  onConsumeLaunchRequest?: () => void;
   onClearSelection: () => void;
   onFocusTelemetryBoard: () => void;
   onFocusCronStation: () => void;
@@ -57,12 +61,23 @@ export function InspectorAndStreamPanel({
   cronJobs,
   stats,
   lang,
+  requestedTab,
+  launchRequest,
+  onConsumeRequestedTab,
+  onConsumeLaunchRequest,
   onClearSelection,
   onFocusTelemetryBoard,
   onFocusCronStation,
   onRefresh,
 }: InspectorAndStreamPanelProps) {
   const [tab, setTab] = useState<'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
+
+  useEffect(() => {
+    if (requestedTab) {
+      setTab(requestedTab);
+      onConsumeRequestedTab?.();
+    }
+  }, [requestedTab, onConsumeRequestedTab]);
   const [logMode, setLogMode] = useState<'agent' | 'errors'>('agent');
   const [logQuery, setLogQuery] = useState('');
   const [procStdout, setProcStdout] = useState<{ sessionId: string; content: string } | null>(null);
@@ -240,6 +255,8 @@ export function InspectorAndStreamPanel({
         <SessionChatPanel
           selectedAgent={selectedAgent}
           lang={lang}
+          launchRequest={launchRequest}
+          onConsumeLaunchRequest={onConsumeLaunchRequest}
           onRefresh={onRefresh}
         />
       ) : (

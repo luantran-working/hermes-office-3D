@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Cpu, EyeOff, Users, Wrench } from 'lucide-react';
+import { AlertTriangle, Cpu, EyeOff, Plus, Users, Wrench } from 'lucide-react';
 import { AgentNode } from '../../types/hermes';
 import { getTranslations, Language } from '../../utils/i18n';
 import { formatCompactTokens, formatRelativeTime, getStatusMeta } from '../../utils/labLayout';
@@ -9,9 +9,12 @@ interface AgentRosterPanelProps {
   selectedAgentId: string | null;
   maxDesks: 8 | 12 | 20;
   hideIdle: boolean;
+  projectFilter: string | null;
   lang: Language;
   onChangeMaxDesks: (n: 8 | 12 | 20) => void;
   onToggleHideIdle: () => void;
+  onChangeProjectFilter: (project: string | null) => void;
+  onOpenNewModal: () => void;
   onSelectAgent: (id: string) => void;
 }
 
@@ -22,18 +25,30 @@ export function AgentRosterPanel({
   selectedAgentId,
   maxDesks,
   hideIdle,
+  projectFilter,
   lang,
   onChangeMaxDesks,
   onToggleHideIdle,
+  onChangeProjectFilter,
+  onOpenNewModal,
   onSelectAgent,
 }: AgentRosterPanelProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
   const tr = getTranslations(lang);
 
+  const projectNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of agents) {
+      if (a.project_name) set.add(a.project_name);
+    }
+    return Array.from(set);
+  }, [agents]);
+
   const filteredAgents = useMemo(() => {
     const q = query.trim().toLowerCase();
     return agents.filter((a) => {
+      if (projectFilter && a.project_name !== projectFilter) return false;
       const isActive =
         a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working';
       if (filter === 'active' && !isActive) return false;
@@ -43,10 +58,11 @@ export function AgentRosterPanel({
         a.name.toLowerCase().includes(q) ||
         a.model.toLowerCase().includes(q) ||
         a.channel.toLowerCase().includes(q) ||
-        a.title.toLowerCase().includes(q)
+        a.title.toLowerCase().includes(q) ||
+        (a.project_name ?? '').toLowerCase().includes(q)
       );
     });
-  }, [agents, query, filter]);
+  }, [agents, query, filter, projectFilter]);
 
   return (
     <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -92,15 +108,28 @@ export function AgentRosterPanel({
         </div>
       </div>
 
-      {/* Search & Status Filters */}
+      {/* Search + New + Status/Project Filters */}
       <div style={{ padding: '8px 10px 4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        <input
-          type="text"
-          className="search-box"
-          placeholder={tr.searchAgents}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div style={{ display: 'flex', gap: '5px' }}>
+          <input
+            type="text"
+            className="search-box"
+            placeholder={tr.searchAgents}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <button
+            type="button"
+            className="btn active"
+            style={{ padding: '5px 9px', fontSize: '11px', flexShrink: 0 }}
+            onClick={onOpenNewModal}
+            title={tr.newModalTitle}
+          >
+            <Plus size={12} /> {tr.newTaskBtn}
+          </button>
+        </div>
+
         <div style={{ display: 'flex', gap: '5px' }}>
           {(
             [
@@ -120,6 +149,22 @@ export function AgentRosterPanel({
             </button>
           ))}
         </div>
+
+        {projectNames.length > 0 && (
+          <select
+            className="search-box"
+            value={projectFilter ?? ''}
+            onChange={(e) => onChangeProjectFilter(e.target.value || null)}
+            style={{ padding: '4px 8px', fontSize: '11px' }}
+          >
+            <option value="">{tr.allProjects}</option>
+            {projectNames.map((pn) => (
+              <option key={pn} value={pn}>
+                {pn}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <div className="scroll-area">
@@ -186,10 +231,11 @@ export function AgentRosterPanel({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '10px',
+                    gap: '8px',
                     marginTop: '6px',
                     fontSize: '10px',
                     color: 'var(--text-muted)',
+                    flexWrap: 'wrap',
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -198,6 +244,16 @@ export function AgentRosterPanel({
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                     <Wrench size={11} /> {agent.tool_call_count} tools
                   </span>
+                  {agent.project_name && (
+                    <span
+                      style={{
+                        color: agent.project_color || '#38bdf8',
+                        fontWeight: 600,
+                      }}
+                    >
+                      #{agent.project_name}
+                    </span>
+                  )}
                   {agent.parent_session_id && (
                     <span style={{ color: '#818cf8' }}>↳ child</span>
                   )}
