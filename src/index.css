@@ -319,7 +319,7 @@ textarea {
 }
 
 .right-rail {
-  width: clamp(410px, 31vw, 500px);
+  width: clamp(435px, 32vw, 520px);
   display: flex;
   flex-direction: column;
   gap: 10px;

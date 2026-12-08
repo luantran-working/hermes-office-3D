@@ -130,68 +130,79 @@ export function InspectorAndStreamPanel({
       className="glass-panel"
       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
     >
-      <div className="panel-header" style={{ padding: '8px 10px', gap: '4px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+      <div
+        className="panel-header"
+        style={{ padding: '7px 9px', gap: '6px', flexWrap: 'nowrap' }}
+      >
+        <div
+          className="segmented-group"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            justifyContent: 'space-between',
+            overflow: 'hidden',
+          }}
+        >
           {selectedAgent && (
             <button
               type="button"
-              className={`btn ${activeTab === 'inspector' ? 'active' : ''}`}
-              style={{ padding: '4px 7px', fontSize: '11px' }}
+              className={`seg-btn ${activeTab === 'inspector' ? 'active' : ''}`}
+              style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
               onClick={() => setTab('inspector')}
             >
-              <Bot size={12} /> {tr.tabFlow}
+              <Bot size={11} /> {tr.tabFlow}
             </button>
           )}
           <button
             type="button"
-            className={`btn ${activeTab === 'chat' ? 'active' : ''}`}
-            style={{ padding: '4px 7px', fontSize: '11px' }}
+            className={`seg-btn ${activeTab === 'chat' ? 'active' : ''}`}
+            style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
             onClick={() => setTab('chat')}
           >
-            <MessageCircle size={12} /> {tr.tabChat}
+            <MessageCircle size={11} /> {tr.tabChat}
           </button>
           <button
             type="button"
-            className={`btn ${activeTab === 'telemetry' ? 'active' : ''}`}
-            style={{ padding: '4px 7px', fontSize: '11px' }}
+            className={`seg-btn ${activeTab === 'telemetry' ? 'active' : ''}`}
+            style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
             onClick={() => setTab('telemetry')}
           >
-            <Cpu size={12} /> {tr.tabTokens}
+            <Cpu size={11} /> {tr.tabTokens}
           </button>
           <button
             type="button"
-            className={`btn ${activeTab === 'board' ? 'active' : ''}`}
-            style={{ padding: '4px 7px', fontSize: '11px' }}
+            className={`seg-btn ${activeTab === 'board' ? 'active' : ''}`}
+            style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
             onClick={() => setTab('board')}
           >
-            <CalendarClock size={12} /> {tr.tabBoard}
+            <CalendarClock size={11} /> {tr.tabBoard}
           </button>
           <button
             type="button"
-            className={`btn ${activeTab === 'stream' ? 'active' : ''}`}
-            style={{ padding: '4px 7px', fontSize: '11px' }}
+            className={`seg-btn ${activeTab === 'stream' ? 'active' : ''}`}
+            style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
             onClick={() => setTab('stream')}
           >
-            <Activity size={12} /> {tr.tabLogs}
+            <Activity size={11} /> {tr.tabLogs}
             {errors.length > 0 && (
-              <span style={{ color: '#ef4444', fontWeight: 700 }}>({errors.length}!)</span>
+              <span style={{ color: '#ef4444', fontWeight: 700 }}>{errors.length}</span>
             )}
           </button>
           <button
             type="button"
-            className={`btn ${activeTab === 'procs' ? 'active' : ''}`}
-            style={{ padding: '4px 7px', fontSize: '11px' }}
+            className={`seg-btn ${activeTab === 'procs' ? 'active' : ''}`}
+            style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
             onClick={() => setTab('procs')}
           >
-            <Terminal size={12} /> {tr.tabProcs} ({processes.length})
+            <Terminal size={11} /> {tr.tabProcs} {processes.length}
           </button>
         </div>
 
         {selectedAgent && (
           <button
             type="button"
-            className="btn"
-            style={{ padding: '4px 6px' }}
+            className="icon-btn"
+            style={{ width: '26px', height: '26px', minWidth: '26px', flexShrink: 0 }}
             onClick={onClearSelection}
             title={tr.tipClearSelection}
           >
