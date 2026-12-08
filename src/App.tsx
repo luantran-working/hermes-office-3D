@@ -107,10 +107,15 @@ export function App() {
   const prevErrorCountRef = useRef<number>(0);
 
   const tauriAvailable = isTauriEnv();
+  // The Android shell has the Tauri runtime but no local Hermes home: it is a
+  // read-only client that reads the desktop bridge over Tailscale instead.
+  const isAndroidShell =
+    tauriAvailable && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const desktopRuntime = tauriAvailable && !isAndroidShell;
   const tr = getTranslations(settings.language);
-  const [dataMode, setDataMode] = useState<DataMode>(tauriAvailable ? 'tauri' : 'demo');
+  const [dataMode, setDataMode] = useState<DataMode>(desktopRuntime ? 'tauri' : 'demo');
   const [feedStatus, setFeedStatus] = useState<'live' | 'polling' | 'lost' | 'demo'>(
-    tauriAvailable ? 'live' : 'demo'
+    desktopRuntime ? 'live' : 'demo'
   );
   const [bridgeBase, setBridgeBase] = useState(() => resolveBridgeBase());
   const [bridgeInput, setBridgeInput] = useState(() => resolveBridgeBase());
@@ -134,7 +139,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!tauriAvailable) return;
+    if (!desktopRuntime) return;
 
     let unlistenFn: (() => void) | undefined;
     invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
@@ -152,12 +157,12 @@ export function App() {
     return () => {
       if (unlistenFn) unlistenFn();
     };
-  }, [tauriAvailable]);
+  }, [desktopRuntime]);
 
   // Browser preview / Android shell: read telemetry from the desktop bridge over
   // Tailscale when it answers, otherwise keep the lab alive with simulated data.
   useEffect(() => {
-    if (tauriAvailable) return;
+    if (desktopRuntime) return;
     let disposed = false;
     let stop: (() => void) | undefined;
 
@@ -209,7 +214,7 @@ export function App() {
       disposed = true;
       if (stop) stop();
     };
-  }, [tauriAvailable, feedEpoch]);
+  }, [desktopRuntime, feedEpoch]);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -258,9 +263,9 @@ export function App() {
   }, [snapshot, settings.soundEnabled]);
 
   useEffect(() => {
-    if (!tauriAvailable) return;
+    if (!desktopRuntime) return;
     invoke('set_max_desks', { maxDesks: settings.maxDesks }).catch(console.error);
-  }, [tauriAvailable, settings.maxDesks]);
+  }, [desktopRuntime, settings.maxDesks]);
 
   const handleCameraPreset = useCallback((preset: Exclude<CameraPreset, 'focus'>) => {
     setCameraPreset(preset);
@@ -421,7 +426,7 @@ export function App() {
   };
 
   const handleRefresh = useCallback(() => {
-    if (tauriAvailable) {
+    if (desktopRuntime) {
       invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
         .then((snap) => setSnapshot(snap))
         .catch(console.error);
@@ -435,7 +440,7 @@ export function App() {
     }
     // Demo feed refreshes itself every 1.5s; force one frame now.
     setSnapshot((prev) => ({ ...prev }));
-  }, [tauriAvailable, dataMode, settings.maxDesks, showToast]);
+  }, [desktopRuntime, dataMode, settings.maxDesks, showToast]);
 
   const handleCaptureScreenshot = async () => {
     if (!captureFnRef.current) return;
@@ -460,7 +465,7 @@ export function App() {
     }
   };
 
-  const modeLabel = tauriAvailable
+  const modeLabel = desktopRuntime
     ? snapshot.gateway.running
       ? tr.online
       : tr.offline
@@ -472,7 +477,7 @@ export function App() {
           : 'BRIDGE LIVE'
       : 'DEMO DATA';
 
-  const modeTitle = tauriAvailable
+  const modeTitle = desktopRuntime
     ? `Live Hermes · ${snapshot.hermes_home}`
     : dataMode === 'bridge'
       ? `Telemetry bridge · ${describeBridgeBase(bridgeBase)}`
@@ -523,14 +528,14 @@ export function App() {
               className="pill"
               title={`${modeTitle}`}
               style={{
-                color: !tauriAvailable
+                color: !desktopRuntime
                   ? dataMode === 'bridge'
                     ? '#0ea5e9'
                     : '#f59e0b'
                   : snapshot.gateway.running
                     ? '#10b981'
                     : '#64748b',
-                borderColor: !tauriAvailable
+                borderColor: !desktopRuntime
                   ? dataMode === 'bridge'
                     ? 'rgba(14, 165, 233, 0.45)'
                     : 'rgba(245, 158, 11, 0.45)'
@@ -540,9 +545,9 @@ export function App() {
               }}
             >
               <span
-                className={`status-dot ${snapshot.gateway.running && tauriAvailable ? 'pulse' : ''}`}
+                className={`status-dot ${snapshot.gateway.running && desktopRuntime ? 'pulse' : ''}`}
                 style={{
-                  background: !tauriAvailable
+                  background: !desktopRuntime
                     ? dataMode === 'bridge'
                       ? '#0ea5e9'
                       : '#f59e0b'
@@ -944,7 +949,7 @@ export function App() {
               </div>
             </div>
 
-            {!tauriAvailable && (
+            {!desktopRuntime && (
               <div
                 className="setting-row"
                 style={{
