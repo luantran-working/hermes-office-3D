@@ -281,6 +281,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
   transition: all 0.16s ease;
 }
 
@@ -311,7 +312,7 @@ textarea {
 }
 
 .left-rail {
-  width: 295px;
+  width: 315px;
   display: flex;
   flex-direction: column;
   gap: 10px;

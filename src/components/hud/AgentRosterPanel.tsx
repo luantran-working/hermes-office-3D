@@ -50,16 +50,28 @@ export function AgentRosterPanel({
 
   return (
     <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <div className="panel-header" style={{ gap: '6px' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-          <Users size={14} color="#0ea5e9" />
+      <div
+        className="panel-header"
+        style={{ gap: '6px', padding: '8px 10px', flexWrap: 'nowrap' }}
+      >
+        <span
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            whiteSpace: 'nowrap',
+            fontSize: '11.5px',
+            minWidth: 0,
+          }}
+        >
+          <Users size={13} color="#0ea5e9" style={{ flexShrink: 0 }} />
           {tr.agentsTitle(filteredAgents.length, agents.length)}
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
           <button
             type="button"
             className={`btn ${hideIdle ? 'active' : ''}`}
-            style={{ padding: '2px 6px', fontSize: '10px' }}
+            style={{ padding: '3px 7px', fontSize: '10.5px', whiteSpace: 'nowrap' }}
             onClick={onToggleHideIdle}
             title={tr.tipHideIdle}
           >
@@ -68,7 +80,7 @@ export function AgentRosterPanel({
           <button
             type="button"
             className="btn mono"
-            style={{ padding: '2px 6px', fontSize: '10px' }}
+            style={{ padding: '3px 7px', fontSize: '10.5px', whiteSpace: 'nowrap' }}
             onClick={() => {
               const next = maxDesks === 8 ? 12 : maxDesks === 12 ? 20 : 8;
               onChangeMaxDesks(next);
