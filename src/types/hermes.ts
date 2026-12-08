@@ -21,6 +21,7 @@ export interface ProcessInfo {
   cwd: string;
   parent_session_id: string;
   started_at: number;
+  has_output_log: boolean;
 }
 
 export interface AgentStep {
@@ -39,6 +40,7 @@ export interface AgentNode {
   role: string;
   model: string;
   parent_session_id: string | null;
+  cwd: string | null;
   status: AgentStatus;
   current_tool: string | null;
   current_thought: string;
@@ -50,6 +52,8 @@ export interface AgentNode {
   started_at: number;
   last_activity_at: number;
   has_active_lease: boolean;
+  has_error: boolean;
+  last_error: string | null;
   active_processes: ProcessInfo[];
   recent_steps: AgentStep[];
 }
@@ -67,6 +71,39 @@ export interface LiveLogEvent {
   session_id: string | null;
   kind: 'api_call' | 'tool' | 'turn_start' | 'turn_end' | 'cron' | 'gateway' | string;
   summary: string;
+}
+
+export interface ErrorAlert {
+  timestamp: string;
+  session_id: string | null;
+  level: string;
+  summary: string;
+}
+
+export interface KanbanTask {
+  id: string;
+  title: string;
+  status: string;
+  priority: number;
+  assignee: string | null;
+  session_id: string | null;
+  worker_pid: number | null;
+  created_at: number;
+  started_at: number | null;
+  completed_at: number | null;
+  last_failure_error: string | null;
+}
+
+export interface CronJobInfo {
+  id: string;
+  name: string;
+  schedule_display: string;
+  enabled: boolean;
+  state: string;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
 }
 
 export interface DelegationInfo {
@@ -107,10 +144,13 @@ export interface LabSnapshot {
   flows: AgentFlow[];
   processes: ProcessInfo[];
   delegations: DelegationInfo[];
+  kanban_tasks: KanbanTask[];
+  cron_jobs: CronJobInfo[];
+  errors: ErrorAlert[];
   events: LiveLogEvent[];
   stats: SystemStats;
   collected_at: number;
 }
 
-export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'focus';
+export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'cron' | 'focus';
 export type ThemeMode = 'dark' | 'light';

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +31,7 @@ pub struct ProcessInfo {
     pub cwd: String,
     pub parent_session_id: String,
     pub started_at: f64,
+    pub has_output_log: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +52,7 @@ pub struct AgentNode {
     pub role: String,
     pub model: String,
     pub parent_session_id: Option<String>,
+    pub cwd: Option<String>,
     pub status: String, // "thinking" | "tool_use" | "working" | "idle" | "completed"
     pub current_tool: Option<String>,
     pub current_thought: String,
@@ -61,6 +64,8 @@ pub struct AgentNode {
     pub started_at: f64,
     pub last_activity_at: f64,
     pub has_active_lease: bool,
+    pub has_error: bool,
+    pub last_error: Option<String>,
     pub active_processes: Vec<ProcessInfo>,
     pub recent_steps: Vec<AgentStep>,
 }
@@ -69,7 +74,7 @@ pub struct AgentNode {
 pub struct AgentFlow {
     pub from_id: String,
     pub to_id: String,
-    pub kind: String, // "delegation" | "gateway_active" | "process"
+    pub kind: String,
     pub label: String,
     pub active: bool,
 }
@@ -78,8 +83,44 @@ pub struct AgentFlow {
 pub struct LiveLogEvent {
     pub timestamp: String,
     pub session_id: Option<String>,
-    pub kind: String, // "api_call" | "tool" | "turn_start" | "turn_end" | "cron" | "gateway"
+    pub kind: String,
     pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErrorAlert {
+    pub timestamp: String,
+    pub session_id: Option<String>,
+    pub level: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KanbanTask {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub priority: i64,
+    pub assignee: Option<String>,
+    pub session_id: Option<String>,
+    pub worker_pid: Option<i64>,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub completed_at: Option<i64>,
+    pub last_failure_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CronJobInfo {
+    pub id: String,
+    pub name: String,
+    pub schedule_display: String,
+    pub enabled: bool,
+    pub state: String,
+    pub next_run_at: Option<String>,
+    pub last_run_at: Option<String>,
+    pub last_status: Option<String>,
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,6 +165,9 @@ pub struct LabSnapshot {
     pub flows: Vec<AgentFlow>,
     pub processes: Vec<ProcessInfo>,
     pub delegations: Vec<DelegationInfo>,
+    pub kanban_tasks: Vec<KanbanTask>,
+    pub cron_jobs: Vec<CronJobInfo>,
+    pub errors: Vec<ErrorAlert>,
     pub events: Vec<LiveLogEvent>,
     pub stats: SystemStats,
     pub collected_at: f64,
@@ -159,10 +203,7 @@ fn now_unix_secs() -> f64 {
 }
 
 fn truncate_str(s: &str, max_chars: usize) -> String {
-    let cleaned: String = s
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let cleaned: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out = String::new();
     for (idx, ch) in cleaned.chars().enumerate() {
         if idx >= max_chars {
@@ -178,7 +219,6 @@ fn clean_agent_name(display_name: Option<&str>, title: Option<&str>, source: &st
     if let Some(dn) = display_name {
         let trimmed = dn.trim();
         if !trimmed.is_empty() {
-            // e.g. "Luân Đại Ca / #du-an-smart-class-iit" -> "#du-an-smart-class-iit"
             if let Some(pos) = trimmed.rfind('/') {
                 let tail = trimmed[pos + 1..].trim();
                 if !tail.is_empty() {
@@ -291,6 +331,7 @@ fn read_processes(home: &Path) -> Vec<ProcessInfo> {
         return Vec::new();
     };
 
+    let log_dir = home.join("logs").join("process-output");
     arr.into_iter()
         .filter_map(|item| {
             let session_id = item.get("session_id")?.as_str()?.to_string();
@@ -306,13 +347,16 @@ fn read_processes(home: &Path) -> Vec<ProcessInfo> {
                 .get("started_at")
                 .and_then(|x| x.as_f64())
                 .unwrap_or(0.0);
+            let output_file = log_dir.join(format!("{}.log", session_id));
+            let has_output_log = output_file.exists();
             Some(ProcessInfo {
                 session_id,
-                command: truncate_str(&command, 90),
+                command: truncate_str(&command, 100),
                 pid,
                 cwd,
                 parent_session_id,
                 started_at,
+                has_output_log,
             })
         })
         .collect()
@@ -337,17 +381,32 @@ fn read_tail_lines(path: &Path, max_bytes: u64) -> Vec<String> {
     let text = String::from_utf8_lossy(&buf);
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     if start > 0 && !lines.is_empty() {
-        lines.remove(0); // drop potentially cut first line
+        lines.remove(0);
     }
     lines
 }
 
-fn parse_agent_logs(home: &Path) -> (Vec<LiveLogEvent>, HashMap<String, (String, Option<String>, String)>) {
+fn extract_bracket_session(trimmed: &str) -> Option<String> {
+    let open_b = trimmed.find('[')?;
+    let close_b = trimmed[open_b + 1..].find(']')?;
+    let candidate = &trimmed[open_b + 1..open_b + 1 + close_b];
+    if !candidate.contains(' ') && candidate.len() >= 8 {
+        Some(candidate.to_string())
+    } else {
+        None
+    }
+}
+
+fn parse_agent_logs(
+    home: &Path,
+) -> (
+    Vec<LiveLogEvent>,
+    HashMap<String, (String, Option<String>, String)>,
+) {
     let log_path = home.join("logs").join("agent.log");
     let lines = read_tail_lines(&log_path, 48 * 1024);
 
     let mut events = Vec::new();
-    // session_id -> (kind, tool_name, summary)
     let mut latest_by_session: HashMap<String, (String, Option<String>, String)> = HashMap::new();
 
     for line in lines.iter().rev().take(120) {
@@ -355,18 +414,8 @@ fn parse_agent_logs(home: &Path) -> (Vec<LiveLogEvent>, HashMap<String, (String,
         if trimmed.is_empty() {
             continue;
         }
-        // Typical format: "2026-12-08 15:01:46,695 INFO [session_id] module: msg"
         let timestamp = trimmed.chars().take(19).collect::<String>();
-        let mut session_id: Option<String> = None;
-
-        if let Some(open_b) = trimmed.find('[') {
-            if let Some(close_b) = trimmed[open_b + 1..].find(']') {
-                let candidate = &trimmed[open_b + 1..open_b + 1 + close_b];
-                if !candidate.contains(' ') && candidate.len() >= 8 {
-                    session_id = Some(candidate.to_string());
-                }
-            }
-        }
+        let session_id = extract_bracket_session(trimmed);
 
         let (kind, tool_name, summary) = if trimmed.contains("agent.conversation_loop: API call") {
             let s = trimmed
@@ -423,6 +472,168 @@ fn parse_agent_logs(home: &Path) -> (Vec<LiveLogEvent>, HashMap<String, (String,
     }
 
     (events, latest_by_session)
+}
+
+fn parse_error_logs(home: &Path) -> (Vec<ErrorAlert>, HashMap<String, String>) {
+    let err_path = home.join("logs").join("errors.log");
+    let lines = read_tail_lines(&err_path, 32 * 1024);
+
+    let mut alerts = Vec::new();
+    let mut by_session: HashMap<String, String> = HashMap::new();
+
+    for line in lines.iter().rev().take(60) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // Only treat lines starting with YYYY-MM-DD as top-level log entries
+        if trimmed.len() < 19 || !trimmed.chars().take(4).all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let timestamp = trimmed.chars().take(19).collect::<String>();
+        let level = if trimmed.contains(" ERROR ") {
+            "ERROR".to_string()
+        } else if trimmed.contains(" WARNING ") {
+            "WARNING".to_string()
+        } else {
+            "WARN".to_string()
+        };
+        let session_id = extract_bracket_session(trimmed);
+        let summary = truncate_str(&trimmed[19..], 125);
+
+        if let Some(ref sid) = session_id {
+            // Only flag tool/runtime errors as error alerts on desks, skip benign sanitization notices
+            if !trimmed.contains("message_sanitization") {
+                by_session.entry(sid.clone()).or_insert_with(|| summary.clone());
+            }
+        }
+
+        if alerts.len() < 20 {
+            alerts.push(ErrorAlert {
+                timestamp,
+                session_id,
+                level,
+                summary,
+            });
+        }
+    }
+
+    (alerts, by_session)
+}
+
+fn read_cron_jobs(home: &Path) -> Vec<CronJobInfo> {
+    let path = home.join("cron").join("jobs.json");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.get("jobs").and_then(|j| j.as_array()) else {
+        return Vec::new();
+    };
+
+    arr.iter()
+        .filter_map(|item| {
+            let id = item.get("id")?.as_str()?.to_string();
+            let name = item
+                .get("name")
+                .and_then(|x| x.as_str())
+                .unwrap_or("Unnamed Job")
+                .to_string();
+            let schedule_display = item
+                .get("schedule_display")
+                .and_then(|x| x.as_str())
+                .unwrap_or("cron")
+                .to_string();
+            let enabled = item.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
+            let state = item
+                .get("state")
+                .and_then(|x| x.as_str())
+                .unwrap_or("scheduled")
+                .to_string();
+            let next_run_at = item
+                .get("next_run_at")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            let last_run_at = item
+                .get("last_run_at")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            let last_status = item
+                .get("last_status")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            let last_error = item
+                .get("last_error")
+                .and_then(|x| x.as_str())
+                .map(|s| truncate_str(s, 100));
+
+            Some(CronJobInfo {
+                id,
+                name: truncate_str(&name, 48),
+                schedule_display,
+                enabled,
+                state,
+                next_run_at,
+                last_run_at,
+                last_status,
+                last_error,
+            })
+        })
+        .collect()
+}
+
+fn read_kanban_tasks(home: &Path) -> Vec<KanbanTask> {
+    let kpath = home.join("kanban.db");
+    if !kpath.exists() {
+        return Vec::new();
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let Ok(conn) = Connection::open_with_flags(&kpath, flags) else {
+        return Vec::new();
+    };
+    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+
+    let mut tasks = Vec::new();
+    let sql = "
+        SELECT id, title, status, COALESCE(priority, 0), assignee, session_id,
+               worker_pid, created_at, started_at, completed_at, last_failure_error
+        FROM tasks
+        ORDER BY
+          CASE status
+            WHEN 'in_progress' THEN 0
+            WHEN 'running' THEN 0
+            WHEN 'blocked' THEN 1
+            WHEN 'todo' THEN 2
+            ELSE 3
+          END,
+          COALESCE(started_at, created_at) DESC
+        LIMIT 24
+    ";
+
+    if let Ok(mut stmt) = conn.prepare(sql) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(KanbanTask {
+                id: r.get::<_, String>(0)?,
+                title: truncate_str(&r.get::<_, String>(1)?, 70),
+                status: r.get::<_, String>(2)?,
+                priority: r.get::<_, i64>(3)?,
+                assignee: r.get::<_, Option<String>>(4)?,
+                session_id: r.get::<_, Option<String>>(5)?,
+                worker_pid: r.get::<_, Option<i64>>(6)?,
+                created_at: r.get::<_, i64>(7)?,
+                started_at: r.get::<_, Option<i64>>(8)?,
+                completed_at: r.get::<_, Option<i64>>(9)?,
+                last_failure_error: r
+                    .get::<_, Option<String>>(10)?
+                    .map(|s| truncate_str(&s, 100)),
+            })
+        }) {
+            tasks = rows.flatten().collect();
+        }
+    }
+    tasks
 }
 
 fn extract_tool_from_tool_calls_json(raw: Option<&str>) -> Option<String> {
@@ -523,7 +734,80 @@ fn read_system_stats(conn: &Connection, now: f64) -> SystemStats {
     stats
 }
 
-pub fn collect_snapshot() -> LabSnapshot {
+pub fn read_process_output_log(session_id: &str) -> Result<String, String> {
+    if session_id.is_empty()
+        || !session_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("Invalid process session_id".to_string());
+    }
+    let home = resolve_hermes_home();
+    let path = home
+        .join("logs")
+        .join("process-output")
+        .join(format!("{}.log", session_id));
+    if !path.exists() {
+        return Err(format!("Log file not found for {}", session_id));
+    }
+    let lines = read_tail_lines(&path, 16 * 1024);
+    let tail: Vec<String> = lines.into_iter().rev().take(120).collect::<Vec<_>>().into_iter().rev().collect();
+    Ok(tail.join("\n"))
+}
+
+pub fn open_local_directory(path_str: &str) -> Result<(), String> {
+    let p = Path::new(path_str);
+    if !p.exists() || !p.is_dir() {
+        return Err(format!("Directory does not exist: {}", path_str));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer.exe")
+            .arg(p)
+            .spawn()
+            .map_err(|e| format!("Failed to open Explorer: {}", e))?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("xdg-open")
+            .arg(p)
+            .spawn()
+            .map_err(|e| format!("Failed to open directory: {}", e))?;
+    }
+    Ok(())
+}
+
+pub fn kill_tracked_process(pid: u32) -> Result<(), String> {
+    let home = resolve_hermes_home();
+    let procs = read_processes(&home);
+    if !procs.iter().any(|p| p.pid == pid) {
+        return Err(format!("PID {} is not tracked in Hermes processes.json", pid));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let status = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status()
+            .map_err(|e| format!("Failed to run taskkill: {}", e))?;
+        if !status.success() {
+            return Err(format!("taskkill exited with status {}", status));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let status = Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status()
+            .map_err(|e| format!("Failed to run kill: {}", e))?;
+        if !status.success() {
+            return Err(format!("kill exited with status {}", status));
+        }
+    }
+    Ok(())
+}
+
+pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
+    let desk_limit = max_desks.clamp(4, 24) as i64;
     let home = resolve_hermes_home();
     let db_path = home.join("state.db");
     let now = now_unix_secs();
@@ -531,6 +815,9 @@ pub fn collect_snapshot() -> LabSnapshot {
     let gateway = read_gateway_status(&home);
     let processes = read_processes(&home);
     let (events, latest_logs) = parse_agent_logs(&home);
+    let (errors, error_by_session) = parse_error_logs(&home);
+    let cron_jobs = read_cron_jobs(&home);
+    let kanban_tasks = read_kanban_tasks(&home);
 
     if !db_path.exists() {
         return LabSnapshot {
@@ -541,6 +828,9 @@ pub fn collect_snapshot() -> LabSnapshot {
             flows: Vec::new(),
             processes,
             delegations: Vec::new(),
+            kanban_tasks,
+            cron_jobs,
+            errors,
             events,
             stats: empty_system_stats(),
             collected_at: now,
@@ -557,6 +847,9 @@ pub fn collect_snapshot() -> LabSnapshot {
             flows: Vec::new(),
             processes,
             delegations: Vec::new(),
+            kanban_tasks,
+            cron_jobs,
+            errors,
             events,
             stats: empty_system_stats(),
             collected_at: now,
@@ -575,12 +868,12 @@ pub fn collect_snapshot() -> LabSnapshot {
         }
     }
 
-    // 2. Recent sessions (active or recently active, max 12 so the lab is tidy and readable)
+    // 2. Recent sessions
     let mut agents: Vec<AgentNode> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
 
     let session_sql = "
-        SELECT id, source, display_name, title, model, parent_session_id,
+        SELECT id, source, display_name, title, model, parent_session_id, cwd,
                started_at, ended_at, COALESCE(last_activity_at, started_at) as last_act,
                COALESCE(message_count, 0), COALESCE(tool_call_count, 0),
                COALESCE(input_tokens, 0), COALESCE(output_tokens, 0)
@@ -590,11 +883,11 @@ pub fn collect_snapshot() -> LabSnapshot {
         ORDER BY
           CASE WHEN id IN (SELECT conversation_id FROM session_turn_leases) THEN 0 ELSE 1 END,
           COALESCE(last_activity_at, started_at) DESC
-        LIMIT 12
+        LIMIT ?1
     ";
 
     if let Ok(mut stmt) = conn.prepare(session_sql) {
-        if let Ok(rows) = stmt.query_map([], |row| {
+        if let Ok(rows) = stmt.query_map([desk_limit], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -602,13 +895,14 @@ pub fn collect_snapshot() -> LabSnapshot {
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, Option<String>>(4)?,
                 row.get::<_, Option<String>>(5)?,
-                row.get::<_, f64>(6)?,
-                row.get::<_, Option<f64>>(7)?,
-                row.get::<_, f64>(8)?,
-                row.get::<_, i64>(9)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, f64>(7)?,
+                row.get::<_, Option<f64>>(8)?,
+                row.get::<_, f64>(9)?,
                 row.get::<_, i64>(10)?,
                 row.get::<_, i64>(11)?,
                 row.get::<_, i64>(12)?,
+                row.get::<_, i64>(13)?,
             ))
         }) {
             for r in rows.flatten() {
@@ -619,6 +913,7 @@ pub fn collect_snapshot() -> LabSnapshot {
                     title_opt,
                     model_opt,
                     parent_session_id,
+                    session_cwd,
                     started_at,
                     ended_at,
                     last_activity_at,
@@ -640,7 +935,6 @@ pub fn collect_snapshot() -> LabSnapshot {
                 let role = infer_role(&source, parent_session_id.as_deref(), &title);
                 let has_active_lease = active_leases.contains(&id);
 
-                // Fetch recent messages for this session
                 let mut recent_steps: Vec<AgentStep> = Vec::new();
                 let mut latest_msg_role: Option<String> = None;
                 let mut latest_finish_reason: Option<String> = None;
@@ -667,7 +961,8 @@ pub fn collect_snapshot() -> LabSnapshot {
                     }) {
                         for (idx, m) in mrows.flatten().enumerate() {
                             let (mid, mrole, mtool, mfinish, mcontent, mtool_calls, mts) = m;
-                            let extracted_tc = extract_tool_from_tool_calls_json(mtool_calls.as_deref());
+                            let extracted_tc =
+                                extract_tool_from_tool_calls_json(mtool_calls.as_deref());
                             let eff_tool = mtool.clone().or(extracted_tc);
 
                             let preview = if !mcontent.trim().is_empty() {
@@ -698,14 +993,19 @@ pub fn collect_snapshot() -> LabSnapshot {
                 }
                 recent_steps.reverse();
 
-                // Match background processes
                 let agent_procs: Vec<ProcessInfo> = processes
                     .iter()
                     .filter(|p| p.parent_session_id == id || p.session_id == id)
                     .cloned()
                     .collect();
 
-                // Determine live status
+                let eff_cwd = session_cwd
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| agent_procs.first().map(|p| p.cwd.clone()).filter(|s| !s.is_empty()));
+
+                let last_error = error_by_session.get(&id).cloned();
+                let has_error = last_error.is_some();
+
                 let (status, current_tool, current_thought) = if has_active_lease {
                     if let Some((lkind, ltool, lsummary)) = latest_logs.get(&id) {
                         if lkind == "tool" {
@@ -779,6 +1079,7 @@ pub fn collect_snapshot() -> LabSnapshot {
                     role,
                     model,
                     parent_session_id,
+                    cwd: eff_cwd,
                     status,
                     current_tool,
                     current_thought,
@@ -790,6 +1091,8 @@ pub fn collect_snapshot() -> LabSnapshot {
                     started_at,
                     last_activity_at,
                     has_active_lease,
+                    has_error,
+                    last_error,
                     active_processes: agent_procs,
                     recent_steps,
                 });
@@ -867,6 +1170,9 @@ pub fn collect_snapshot() -> LabSnapshot {
         flows,
         processes,
         delegations,
+        kanban_tasks,
+        cron_jobs,
+        errors,
         events,
         stats,
         collected_at: now,
@@ -879,15 +1185,16 @@ mod tests {
 
     #[test]
     fn snapshot_reads_local_hermes_safely() {
-        let snap = collect_snapshot();
+        let snap = collect_snapshot(12);
         assert!(!snap.hermes_home.is_empty());
         println!(
-            "Hermes found: {}, gateway running: {}, agents: {}, flows: {}, events: {}",
+            "Hermes found: {}, gateway: {}, agents: {}, kanban: {}, cron: {}, errors: {}",
             snap.hermes_found,
             snap.gateway.running,
             snap.agents.len(),
-            snap.flows.len(),
-            snap.events.len()
+            snap.kanban_tasks.len(),
+            snap.cron_jobs.len(),
+            snap.errors.len()
         );
     }
 }

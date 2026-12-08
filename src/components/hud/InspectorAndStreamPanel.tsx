@@ -1,6 +1,26 @@
 import { useState } from 'react';
-import { Activity, Bot, Cpu, Layers, Terminal, X } from 'lucide-react';
-import { AgentNode, LiveLogEvent, ProcessInfo, SystemStats } from '../../types/hermes';
+import { invoke } from '@tauri-apps/api/core';
+import {
+  Activity,
+  AlertTriangle,
+  Bot,
+  CalendarClock,
+  Cpu,
+  FolderOpen,
+  Layers,
+  Square,
+  Terminal,
+  X,
+} from 'lucide-react';
+import {
+  AgentNode,
+  CronJobInfo,
+  ErrorAlert,
+  KanbanTask,
+  LiveLogEvent,
+  ProcessInfo,
+  SystemStats,
+} from '../../types/hermes';
 import {
   formatCompactTokens,
   formatRelativeTime,
@@ -11,23 +31,37 @@ interface InspectorAndStreamPanelProps {
   selectedAgent: AgentNode | null;
   agents: AgentNode[];
   events: LiveLogEvent[];
+  errors: ErrorAlert[];
   processes: ProcessInfo[];
+  kanbanTasks: KanbanTask[];
+  cronJobs: CronJobInfo[];
   stats: SystemStats;
   onClearSelection: () => void;
   onFocusTelemetryBoard: () => void;
+  onFocusCronStation: () => void;
+  onRefresh: () => void;
 }
 
 export function InspectorAndStreamPanel({
   selectedAgent,
   agents,
   events,
+  errors,
   processes,
+  kanbanTasks,
+  cronJobs,
   stats,
   onClearSelection,
   onFocusTelemetryBoard,
+  onFocusCronStation,
+  onRefresh,
 }: InspectorAndStreamPanelProps) {
-  const [tab, setTab] = useState<'inspector' | 'telemetry' | 'stream' | 'procs'>('telemetry');
+  const [tab, setTab] = useState<'inspector' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
+  const [logMode, setLogMode] = useState<'agent' | 'errors'>('agent');
   const [logQuery, setLogQuery] = useState('');
+  const [procStdout, setProcStdout] = useState<{ sessionId: string; content: string } | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
   const activeTab = !selectedAgent && tab === 'inspector' ? 'telemetry' : tab;
 
   const filteredEvents = events.filter((ev) => {
@@ -40,6 +74,15 @@ export function InspectorAndStreamPanel({
     );
   });
 
+  const filteredErrors = errors.filter((er) => {
+    if (!logQuery.trim()) return true;
+    const q = logQuery.toLowerCase();
+    return (
+      er.summary.toLowerCase().includes(q) ||
+      (er.session_id ?? '').toLowerCase().includes(q)
+    );
+  });
+
   const totalTokens = stats.total_input_tokens + stats.total_output_tokens;
   const cacheRate =
     stats.total_input_tokens > 0
@@ -47,6 +90,31 @@ export function InspectorAndStreamPanel({
       : 0;
   const topAgents = agents.slice(0, 8);
   const maxAgentTok = Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1);
+
+  const handleOpenDir = (path: string) => {
+    invoke('open_directory', { path })
+      .then(() => setActionMsg(`Đã mở: ${path}`))
+      .catch((e) => setActionMsg(`Lỗi mở thư mục: ${String(e)}`));
+  };
+
+  const handleViewProcLog = (sessionId: string) => {
+    if (procStdout?.sessionId === sessionId) {
+      setProcStdout(null);
+      return;
+    }
+    invoke<string>('read_process_log', { sessionId })
+      .then((content) => setProcStdout({ sessionId, content }))
+      .catch((e) => setProcStdout({ sessionId, content: String(e) }));
+  };
+
+  const handleKillProc = (pid: number) => {
+    invoke('kill_process', { pid })
+      .then(() => {
+        setActionMsg(`Đã dừng PID ${pid}`);
+        onRefresh();
+      })
+      .catch((e) => setActionMsg(`Không thể dừng PID ${pid}: ${String(e)}`));
+  };
 
   return (
     <div
@@ -59,7 +127,7 @@ export function InspectorAndStreamPanel({
             <button
               type="button"
               className={`btn ${activeTab === 'inspector' ? 'active' : ''}`}
-              style={{ padding: '4px 8px', fontSize: '11px' }}
+              style={{ padding: '4px 7px', fontSize: '11px' }}
               onClick={() => setTab('inspector')}
             >
               <Bot size={12} /> Luồng
@@ -68,23 +136,34 @@ export function InspectorAndStreamPanel({
           <button
             type="button"
             className={`btn ${activeTab === 'telemetry' ? 'active' : ''}`}
-            style={{ padding: '4px 8px', fontSize: '11px' }}
+            style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('telemetry')}
           >
-            <Cpu size={12} /> Token & KPI
+            <Cpu size={12} /> Token
+          </button>
+          <button
+            type="button"
+            className={`btn ${activeTab === 'board' ? 'active' : ''}`}
+            style={{ padding: '4px 7px', fontSize: '11px' }}
+            onClick={() => setTab('board')}
+          >
+            <CalendarClock size={12} /> Kanban/Cron
           </button>
           <button
             type="button"
             className={`btn ${activeTab === 'stream' ? 'active' : ''}`}
-            style={{ padding: '4px 8px', fontSize: '11px' }}
+            style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('stream')}
           >
-            <Activity size={12} /> Logs ({events.length})
+            <Activity size={12} /> Logs
+            {errors.length > 0 && (
+              <span style={{ color: '#ef4444', fontWeight: 700 }}>({errors.length}!)</span>
+            )}
           </button>
           <button
             type="button"
             className={`btn ${activeTab === 'procs' ? 'active' : ''}`}
-            style={{ padding: '4px 8px', fontSize: '11px' }}
+            style={{ padding: '4px 7px', fontSize: '11px' }}
             onClick={() => setTab('procs')}
           >
             <Terminal size={12} /> Procs ({processes.length})
@@ -97,17 +176,42 @@ export function InspectorAndStreamPanel({
             className="btn"
             style={{ padding: '4px 6px' }}
             onClick={onClearSelection}
-            title="Bỏ chọn agent"
+            title="Bỏ chọn agent (Esc)"
           >
             <X size={12} />
           </button>
         )}
       </div>
 
+      {actionMsg && (
+        <div
+          style={{
+            padding: '5px 12px',
+            fontSize: '11px',
+            background: 'rgba(14, 165, 233, 0.14)',
+            borderBottom: '1px solid var(--panel-border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {actionMsg}
+          </span>
+          <button
+            type="button"
+            onClick={() => setActionMsg(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       <div className="scroll-area" style={{ padding: '10px 12px' }}>
         {activeTab === 'inspector' && selectedAgent ? (
           <div>
-            <div style={{ marginBottom: '12px' }}>
+            <div style={{ marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                 <div style={{ fontSize: '14px', fontWeight: 700 }}>{selectedAgent.name}</div>
                 <span
@@ -130,7 +234,37 @@ export function InspectorAndStreamPanel({
               >
                 ID: {selectedAgent.id}
               </div>
+              {selectedAgent.cwd && (
+                <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: '11px', padding: '4px 8px' }}
+                    onClick={() => handleOpenDir(selectedAgent.cwd!)}
+                  >
+                    <FolderOpen size={12} color="#38bdf8" /> Mở thư mục làm việc
+                  </button>
+                </div>
+              )}
             </div>
+
+            {selectedAgent.last_error && (
+              <div
+                className="event-row"
+                style={{
+                  borderColor: 'rgba(239, 68, 68, 0.55)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  marginBottom: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#ef4444', fontWeight: 700, fontSize: '11px' }}>
+                  <AlertTriangle size={12} /> CẢNH BÁO LỖI GẦN NHẤT
+                </div>
+                <div className="mono" style={{ fontSize: '10.5px', marginTop: '4px', lineHeight: 1.35 }}>
+                  {selectedAgent.last_error}
+                </div>
+              </div>
+            )}
 
             <div
               style={{
@@ -186,6 +320,36 @@ export function InspectorAndStreamPanel({
                   <div key={proc.session_id} className="event-row">
                     <div className="mono" style={{ fontSize: '10.5px', fontWeight: 600 }}>
                       PID {proc.pid}: {proc.command}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                      {proc.has_output_log && (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '3px 7px', fontSize: '10px' }}
+                          onClick={() => handleViewProcLog(proc.session_id)}
+                        >
+                          Xem stdout
+                        </button>
+                      )}
+                      {proc.cwd && (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '3px 7px', fontSize: '10px' }}
+                          onClick={() => handleOpenDir(proc.cwd)}
+                        >
+                          Mở folder
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '3px 7px', fontSize: '10px', color: '#ef4444' }}
+                        onClick={() => handleKillProc(proc.pid)}
+                      >
+                        <Square size={10} /> Dừng PID
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -291,7 +455,6 @@ export function InspectorAndStreamPanel({
               </div>
             </div>
 
-            {/* Per-Agent Token Bar Chart */}
             <div className="event-row" style={{ padding: '10px 12px', marginBottom: '10px' }}>
               <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>
                 TOKEN THEO AGENT GẦN NHẤT
@@ -307,7 +470,11 @@ export function InspectorAndStreamPanel({
                         flex: 1,
                         height: `${Math.max(12, (tok / maxAgentTok) * 100)}%`,
                         borderRadius: '4px 4px 2px 2px',
-                        background: ag.has_active_lease ? '#10b981' : 'rgba(56, 189, 248, 0.78)',
+                        background: ag.has_error
+                          ? '#ef4444'
+                          : ag.has_active_lease
+                            ? '#10b981'
+                            : 'rgba(56, 189, 248, 0.78)',
                         transition: 'height 0.3s ease',
                       }}
                     />
@@ -340,6 +507,79 @@ export function InspectorAndStreamPanel({
               ))
             )}
           </div>
+        ) : activeTab === 'board' ? (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#10b981' }}>
+                CRON DISPATCH ({cronJobs.length})
+              </span>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '2px 7px', fontSize: '10px' }}
+                onClick={onFocusCronStation}
+              >
+                Zoom trạm Cron
+              </button>
+            </div>
+            {cronJobs.length === 0 ? (
+              <div className="event-row" style={{ color: 'var(--text-muted)' }}>Không có cron job nào.</div>
+            ) : (
+              cronJobs.map((job) => (
+                <div key={job.id} className="event-row">
+                  <div className="event-row-head">
+                    <span className="mono" style={{ color: job.enabled ? '#10b981' : '#64748b', fontWeight: 600 }}>
+                      {job.schedule_display}
+                    </span>
+                    <span className="mono">{job.last_status || job.state}</span>
+                  </div>
+                  <div style={{ fontWeight: 600, fontSize: '11.5px' }}>{job.name}</div>
+                  {job.next_run_at && (
+                    <div className="mono" style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                      Next: {job.next_run_at.replace('T', ' ').slice(0, 16)}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', margin: '12px 0 6px' }}>
+              KANBAN.DB TASKS ({kanbanTasks.length})
+            </div>
+            {kanbanTasks.length === 0 ? (
+              <div className="event-row" style={{ color: 'var(--text-muted)' }}>Chưa có task trong kanban.db.</div>
+            ) : (
+              kanbanTasks.slice(0, 12).map((task) => (
+                <div key={task.id} className="event-row">
+                  <div className="event-row-head">
+                    <span className="mono" style={{ color: '#0ea5e9', fontWeight: 600 }}>
+                      {task.id}
+                    </span>
+                    <span
+                      className="mono"
+                      style={{
+                        color:
+                          task.status === 'done'
+                            ? '#10b981'
+                            : task.status === 'blocked'
+                              ? '#ef4444'
+                              : '#f59e0b',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {task.status.toUpperCase()}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11.5px', lineHeight: 1.35 }}>{task.title}</div>
+                  {task.last_failure_error && (
+                    <div className="mono" style={{ fontSize: '10px', color: '#ef4444', marginTop: '3px' }}>
+                      {task.last_failure_error}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         ) : activeTab === 'procs' ? (
           <div>
             {processes.length === 0 ? (
@@ -363,21 +603,121 @@ export function InspectorAndStreamPanel({
                       {proc.cwd}
                     </div>
                   )}
+                  <div style={{ display: 'flex', gap: '6px', marginTop: '7px', flexWrap: 'wrap' }}>
+                    {proc.has_output_log && (
+                      <button
+                        type="button"
+                        className={`btn ${procStdout?.sessionId === proc.session_id ? 'active' : ''}`}
+                        style={{ padding: '3px 7px', fontSize: '10px' }}
+                        onClick={() => handleViewProcLog(proc.session_id)}
+                      >
+                        <Terminal size={10} /> {procStdout?.sessionId === proc.session_id ? 'Ẩn stdout' : 'Xem stdout'}
+                      </button>
+                    )}
+                    {proc.cwd && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '3px 7px', fontSize: '10px' }}
+                        onClick={() => handleOpenDir(proc.cwd)}
+                      >
+                        <FolderOpen size={10} /> Mở thư mục
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '3px 7px', fontSize: '10px', color: '#ef4444' }}
+                      onClick={() => handleKillProc(proc.pid)}
+                    >
+                      <Square size={10} /> Dừng PID
+                    </button>
+                  </div>
+                  {procStdout?.sessionId === proc.session_id && (
+                    <pre
+                      className="mono"
+                      style={{
+                        marginTop: '8px',
+                        padding: '8px',
+                        borderRadius: '6px',
+                        background: '#020617',
+                        color: '#cbd5e1',
+                        fontSize: '10px',
+                        maxHeight: '180px',
+                        overflow: 'auto',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {procStdout.content || '(empty log)'}
+                    </pre>
+                  )}
                 </div>
               ))
             )}
           </div>
         ) : (
           <div>
+            <div style={{ display: 'flex', gap: '5px', marginBottom: '8px' }}>
+              <button
+                type="button"
+                className={`btn ${logMode === 'agent' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center', padding: '4px', fontSize: '11px' }}
+                onClick={() => setLogMode('agent')}
+              >
+                agent.log ({events.length})
+              </button>
+              <button
+                type="button"
+                className={`btn ${logMode === 'errors' ? 'active' : ''}`}
+                style={{
+                  flex: 1,
+                  justifyContent: 'center',
+                  padding: '4px',
+                  fontSize: '11px',
+                  color: errors.length > 0 ? '#ef4444' : undefined,
+                }}
+                onClick={() => setLogMode('errors')}
+              >
+                errors.log ({errors.length})
+              </button>
+            </div>
             <input
               type="text"
               className="search-box"
-              placeholder="Lọc logs theo tool, session..."
+              placeholder="Lọc theo tool, session..."
               value={logQuery}
               onChange={(e) => setLogQuery(e.target.value)}
               style={{ marginBottom: '8px' }}
             />
-            {filteredEvents.length === 0 ? (
+            {logMode === 'errors' ? (
+              filteredErrors.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
+                  Không có cảnh báo lỗi nào khớp bộ lọc.
+                </div>
+              ) : (
+                filteredErrors.map((er, idx) => (
+                  <div
+                    key={idx}
+                    className="event-row"
+                    style={{ borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                  >
+                    <div className="event-row-head">
+                      <span className="mono" style={{ color: '#ef4444', fontWeight: 700 }}>
+                        {er.level}
+                      </span>
+                      <span className="mono">{er.timestamp.slice(11) || er.timestamp}</span>
+                    </div>
+                    <div style={{ fontSize: '11px', lineHeight: 1.35 }}>{er.summary}</div>
+                    {er.session_id && (
+                      <div className="mono" style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        session: {er.session_id}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )
+            ) : filteredEvents.length === 0 ? (
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
                 Không có log khớp bộ lọc.
               </div>
@@ -399,9 +739,7 @@ export function InspectorAndStreamPanel({
                       </span>
                       <span className="mono">{ev.timestamp.slice(11) || ev.timestamp}</span>
                     </div>
-                    <div style={{ fontSize: '11px', lineHeight: 1.35 }}>
-                      {ev.summary}
-                    </div>
+                    <div style={{ fontSize: '11px', lineHeight: 1.35 }}>{ev.summary}</div>
                     {ev.session_id && (
                       <div className="mono" style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
                         session: {ev.session_id}

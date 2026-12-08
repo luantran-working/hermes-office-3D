@@ -8,24 +8,39 @@ export interface DeskPlacement {
 }
 
 export const GATEWAY_CORE_POS: [number, number, number] = [0, 0, -5.2];
+export const CRON_STATION_POS: [number, number, number] = [8.7, 0, -2.5];
 
-// 12 ergonomic lab workstations arranged in two wings flanking the central aisle
+// Up to 20 ergonomic lab workstations arranged in two wings flanking the central aisle
 const DESK_SLOTS: DeskPlacement[] = [
-  // Left Wing - Front to Back
+  // Row 1
   { position: [-3.4, 0, -1.8], rotationY: 0.32, wing: 'left', deskLabel: 'WS-01' },
   { position: [-6.7, 0, -1.8], rotationY: 0.18, wing: 'left', deskLabel: 'WS-02' },
-  { position: [-3.4, 0, 1.8], rotationY: 0.28, wing: 'left', deskLabel: 'WS-03' },
-  { position: [-6.7, 0, 1.8], rotationY: 0.15, wing: 'left', deskLabel: 'WS-04' },
-  { position: [-3.4, 0, 5.4], rotationY: 0.25, wing: 'left', deskLabel: 'WS-05' },
-  { position: [-6.7, 0, 5.4], rotationY: 0.12, wing: 'left', deskLabel: 'WS-06' },
+  { position: [3.4, 0, -1.8], rotationY: -0.32, wing: 'right', deskLabel: 'WS-03' },
+  { position: [6.7, 0, -1.8], rotationY: -0.18, wing: 'right', deskLabel: 'WS-04' },
 
-  // Right Wing - Front to Back
-  { position: [3.4, 0, -1.8], rotationY: -0.32, wing: 'right', deskLabel: 'WS-07' },
-  { position: [6.7, 0, -1.8], rotationY: -0.18, wing: 'right', deskLabel: 'WS-08' },
-  { position: [3.4, 0, 1.8], rotationY: -0.28, wing: 'right', deskLabel: 'WS-09' },
-  { position: [6.7, 0, 1.8], rotationY: -0.15, wing: 'right', deskLabel: 'WS-10' },
+  // Row 2
+  { position: [-3.4, 0, 1.8], rotationY: 0.28, wing: 'left', deskLabel: 'WS-05' },
+  { position: [-6.7, 0, 1.8], rotationY: 0.15, wing: 'left', deskLabel: 'WS-06' },
+  { position: [3.4, 0, 1.8], rotationY: -0.28, wing: 'right', deskLabel: 'WS-07' },
+  { position: [6.7, 0, 1.8], rotationY: -0.15, wing: 'right', deskLabel: 'WS-08' },
+
+  // Row 3
+  { position: [-3.4, 0, 5.4], rotationY: 0.25, wing: 'left', deskLabel: 'WS-09' },
+  { position: [-6.7, 0, 5.4], rotationY: 0.12, wing: 'left', deskLabel: 'WS-10' },
   { position: [3.4, 0, 5.4], rotationY: -0.25, wing: 'right', deskLabel: 'WS-11' },
   { position: [6.7, 0, 5.4], rotationY: -0.12, wing: 'right', deskLabel: 'WS-12' },
+
+  // Row 4 (for maxDesks = 20)
+  { position: [-3.4, 0, 8.9], rotationY: 0.22, wing: 'left', deskLabel: 'WS-13' },
+  { position: [-6.7, 0, 8.9], rotationY: 0.1, wing: 'left', deskLabel: 'WS-14' },
+  { position: [3.4, 0, 8.9], rotationY: -0.22, wing: 'right', deskLabel: 'WS-15' },
+  { position: [6.7, 0, 8.9], rotationY: -0.1, wing: 'right', deskLabel: 'WS-16' },
+
+  // Row 5
+  { position: [-3.4, 0, 12.3], rotationY: 0.18, wing: 'left', deskLabel: 'WS-17' },
+  { position: [-6.7, 0, 12.3], rotationY: 0.08, wing: 'left', deskLabel: 'WS-18' },
+  { position: [3.4, 0, 12.3], rotationY: -0.18, wing: 'right', deskLabel: 'WS-19' },
+  { position: [6.7, 0, 12.3], rotationY: -0.08, wing: 'right', deskLabel: 'WS-20' },
 ];
 
 export function getDeskSlot(index: number): DeskPlacement {
@@ -35,8 +50,8 @@ export function getDeskSlot(index: number): DeskPlacement {
   const extraRow = Math.floor((index - DESK_SLOTS.length) / 2);
   const side = index % 2 === 0 ? -1 : 1;
   return {
-    position: [side * 5.0, 0, 8.6 + extraRow * 3.4],
-    rotationY: side * -0.2,
+    position: [side * 5.0, 0, 15.6 + extraRow * 3.4],
+    rotationY: side * -0.15,
     wing: side < 0 ? 'left' : 'right',
     deskLabel: `WS-${String(index + 1).padStart(2, '0')}`,
   };
@@ -109,9 +124,42 @@ export function getChannelPalette(channel: string): {
   }
 }
 
+/**
+ * Places agents into desk slots while clustering child sub-agents right next to
+ * their parent agent so delegation handoffs stay visually grouped in pairs.
+ */
 export function computeAgentPositions(agents: AgentNode[]): Map<string, DeskPlacement> {
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  const childrenMap = new Map<string, AgentNode[]>();
+  const roots: AgentNode[] = [];
+
+  for (const agent of agents) {
+    if (agent.parent_session_id && byId.has(agent.parent_session_id)) {
+      const list = childrenMap.get(agent.parent_session_id) ?? [];
+      list.push(agent);
+      childrenMap.set(agent.parent_session_id, list);
+    } else {
+      roots.push(agent);
+    }
+  }
+
+  const ordered: AgentNode[] = [];
+  const visited = new Set<string>();
+  const pushWithChildren = (node: AgentNode) => {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    ordered.push(node);
+    const kids = childrenMap.get(node.id) ?? [];
+    for (const kid of kids) {
+      pushWithChildren(kid);
+    }
+  };
+
+  for (const r of roots) pushWithChildren(r);
+  for (const a of agents) pushWithChildren(a);
+
   const map = new Map<string, DeskPlacement>();
-  agents.forEach((agent, index) => {
+  ordered.forEach((agent, index) => {
     map.set(agent.id, getDeskSlot(index));
   });
   return map;

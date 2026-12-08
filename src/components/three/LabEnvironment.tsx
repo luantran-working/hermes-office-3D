@@ -2,18 +2,32 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
-import { AgentNode, GatewayStatus, SystemStats, ThemeMode } from '../../types/hermes';
-import { GATEWAY_CORE_POS } from '../../utils/labLayout';
-import { drawKanbanBoard, drawTelemetryBoard } from '../../utils/screenTextures';
+import {
+  AgentNode,
+  CronJobInfo,
+  GatewayStatus,
+  KanbanTask,
+  SystemStats,
+  ThemeMode,
+} from '../../types/hermes';
+import { CRON_STATION_POS, GATEWAY_CORE_POS } from '../../utils/labLayout';
+import {
+  drawCronStationBoard,
+  drawKanbanBoard,
+  drawTelemetryBoard,
+} from '../../utils/screenTextures';
 
 interface LabEnvironmentProps {
   gateway: GatewayStatus;
   activeCount: number;
   agents: AgentNode[];
+  kanbanTasks: KanbanTask[];
+  cronJobs: CronJobInfo[];
   stats: SystemStats;
   theme: ThemeMode;
   showDrone: boolean;
   onFocusTelemetry: () => void;
+  onFocusCron: () => void;
 }
 
 function LabPlant({ position }: { position: [number, number, number] }) {
@@ -110,9 +124,8 @@ function PatrolDrone() {
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     if (droneRef.current) {
-      // Smooth figure-8 patrol down the central lab aisle
       droneRef.current.position.x = Math.sin(t * 0.45) * 1.15;
-      droneRef.current.position.z = 1.4 + Math.sin(t * 0.225) * 4.2;
+      droneRef.current.position.z = 1.6 + Math.sin(t * 0.225) * 4.5;
       droneRef.current.position.y = 2.45 + Math.sin(t * 2.2) * 0.1;
       droneRef.current.rotation.y = Math.cos(t * 0.45) * 0.45;
       droneRef.current.rotation.z = -Math.cos(t * 0.45) * 0.08;
@@ -123,17 +136,14 @@ function PatrolDrone() {
   });
 
   return (
-    <group ref={droneRef} position={[0, 2.45, 1.4]}>
-      {/* Drone Body */}
+    <group ref={droneRef} position={[0, 2.45, 1.6]}>
       <RoundedBox args={[0.34, 0.12, 0.42]} radius={0.05} castShadow>
         <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.25} />
       </RoundedBox>
-      {/* Front Telemetry Eye */}
       <mesh position={[0, 0, -0.22]}>
         <sphereGeometry args={[0.045, 12, 12]} />
         <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={2.0} />
       </mesh>
-      {/* 4 Arms + Rotors */}
       {[
         [-0.24, 0.06, -0.22],
         [0.24, 0.06, -0.22],
@@ -221,10 +231,10 @@ function TelemetryWallboard({
 }
 
 function KanbanWallboard({
-  agents,
+  kanbanTasks,
   theme,
 }: {
-  agents: AgentNode[];
+  kanbanTasks: KanbanTask[];
   theme: ThemeMode;
 }) {
   const { canvas, texture } = useMemo(() => {
@@ -239,10 +249,10 @@ function KanbanWallboard({
   useEffect(() => {
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawKanbanBoard(ctx, canvas.width, canvas.height, agents);
+      drawKanbanBoard(ctx, canvas.width, canvas.height, kanbanTasks);
       texture.needsUpdate = true;
     }
-  }, [canvas, texture, agents]);
+  }, [canvas, texture, kanbanTasks]);
 
   useEffect(() => () => texture.dispose(), [texture]);
 
@@ -258,6 +268,88 @@ function KanbanWallboard({
       <mesh position={[0, 0, 0.05]}>
         <planeGeometry args={[3.28, 1.56]} />
         <meshBasicMaterial map={texture} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function CronDispatchStation({
+  cronJobs,
+  theme,
+  onClick,
+}: {
+  cronJobs: CronJobInfo[];
+  theme: ThemeMode;
+  onClick: () => void;
+}) {
+  const { canvas, texture } = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 560;
+    c.height = 340;
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return { canvas: c, texture: t };
+  }, []);
+
+  const tickRef = useRef(0);
+
+  useEffect(() => {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, tickRef.current);
+      texture.needsUpdate = true;
+    }
+  }, [canvas, texture, cronJobs]);
+
+  useFrame(({ clock }) => {
+    const step = Math.floor(clock.getElapsedTime());
+    if (step !== tickRef.current) {
+      tickRef.current = step;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, step);
+        texture.needsUpdate = true;
+      }
+    }
+  });
+
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  const activeJobs = cronJobs.filter((j) => j.enabled).length;
+
+  return (
+    <group
+      position={CRON_STATION_POS}
+      rotation={[0, -Math.PI / 2, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {/* Dispatch Kiosk Pedestal */}
+      <RoundedBox args={[2.3, 1.0, 0.65]} radius={0.04} position={[0, 0.5, 0]} castShadow receiveShadow>
+        <meshStandardMaterial
+          color={theme === 'dark' ? '#0f172a' : '#334155'}
+          metalness={0.5}
+          roughness={0.35}
+        />
+      </RoundedBox>
+      {/* Screen Panel */}
+      <RoundedBox args={[2.35, 1.42, 0.1]} radius={0.04} position={[0, 1.75, 0]} castShadow>
+        <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.3} />
+      </RoundedBox>
+      <mesh position={[0, 1.75, 0.056]}>
+        <planeGeometry args={[2.18, 1.28]} />
+        <meshBasicMaterial map={texture} toneMapped={false} />
+      </mesh>
+      {/* Beacon */}
+      <mesh position={[0.95, 2.55, 0]}>
+        <sphereGeometry args={[0.07, 14, 14]} />
+        <meshStandardMaterial
+          color={activeJobs > 0 ? '#10b981' : '#64748b'}
+          emissive={activeJobs > 0 ? '#10b981' : '#334155'}
+          emissiveIntensity={activeJobs > 0 ? 1.8 : 0.3}
+        />
       </mesh>
     </group>
   );
@@ -374,10 +466,13 @@ export function LabEnvironment({
   gateway,
   activeCount,
   agents,
+  kanbanTasks,
+  cronJobs,
   stats,
   theme,
   showDrone,
   onFocusTelemetry,
+  onFocusCron,
 }: LabEnvironmentProps) {
   const isDark = theme === 'dark';
 
@@ -390,22 +485,22 @@ export function LabEnvironment({
 
   return (
     <group>
-      {/* Main Lab Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0.8]} receiveShadow>
-        <planeGeometry args={[20, 18]} />
+      {/* Expanded Lab Floor (supports up to 20 workstations comfortably) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 3.8]} receiveShadow>
+        <planeGeometry args={[20, 24]} />
         <meshStandardMaterial color={floorColor} roughness={isDark ? 0.72 : 0.55} metalness={0.18} />
       </mesh>
 
-      <gridHelper args={[20, 20, gridMain, gridSub]} position={[0, 0.005, 0.8]} />
+      <gridHelper args={[24, 24, gridMain, gridSub]} position={[0, 0.005, 3.8]} />
 
       {/* Central Walkway */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 1.2]} receiveShadow>
-        <planeGeometry args={[2.1, 11.5]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 4.2]} receiveShadow>
+        <planeGeometry args={[2.1, 17.5]} />
         <meshStandardMaterial color={walkwayColor} roughness={0.58} metalness={0.3} />
       </mesh>
       {[-1.08, 1.08].map((x, idx) => (
-        <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.012, 1.2]}>
-          <planeGeometry args={[0.04, 11.5]} />
+        <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.012, 4.2]}>
+          <planeGeometry args={[0.04, 17.5]} />
           <meshStandardMaterial
             color="#0284c7"
             emissive="#38bdf8"
@@ -439,7 +534,7 @@ export function LabEnvironment({
           HERMES LABS // MULTI-AGENT OBSERVATORY
         </Text>
 
-        {/* Panoramic Sky Window (Left Side of Back Wall) */}
+        {/* Panoramic Sky Window */}
         <group position={[-5.4, 2.05, 0.14]}>
           <RoundedBox args={[4.8, 2.4, 0.08]} radius={0.04}>
             <meshStandardMaterial color={isDark ? '#1e293b' : '#475569'} metalness={0.6} />
@@ -453,7 +548,6 @@ export function LabEnvironment({
               roughness={0.2}
             />
           </mesh>
-          {/* Window mullions */}
           <mesh position={[0, 0, 0.05]}>
             <boxGeometry args={[0.05, 2.18, 0.02]} />
             <meshStandardMaterial color="#334155" />
@@ -461,7 +555,7 @@ export function LabEnvironment({
         </group>
       </group>
 
-      {/* Live 3D Token & Telemetry Wallboard (Right Side of Back Wall) */}
+      {/* Live 3D Token & Telemetry Wallboard */}
       <TelemetryWallboard
         stats={stats}
         agents={agents}
@@ -469,14 +563,14 @@ export function LabEnvironment({
         onClick={onFocusTelemetry}
       />
 
-      {/* Left Glass Partition + Live Kanban Board */}
-      <group position={[-9.6, 0, 0.8]}>
+      {/* Left Glass Partition + Live Kanban.db Board */}
+      <group position={[-9.6, 0, 3.8]}>
         <mesh position={[0, 0.55, 0]} receiveShadow>
-          <boxGeometry args={[0.22, 1.1, 16]} />
+          <boxGeometry args={[0.22, 1.1, 22]} />
           <meshStandardMaterial color={railColor} roughness={0.7} metalness={0.25} />
         </mesh>
         <mesh position={[0, 1.9, 0]}>
-          <boxGeometry args={[0.08, 1.6, 15.6]} />
+          <boxGeometry args={[0.08, 1.6, 21.6]} />
           <meshStandardMaterial
             color={isDark ? '#1e293b' : '#bae6fd'}
             transparent
@@ -486,16 +580,16 @@ export function LabEnvironment({
           />
         </mesh>
       </group>
-      <KanbanWallboard agents={agents} theme={theme} />
+      <KanbanWallboard kanbanTasks={kanbanTasks} theme={theme} />
 
-      {/* Right Glass Partition + Bookshelf Archive */}
-      <group position={[9.6, 0, 0.8]}>
+      {/* Right Glass Partition + Cron Dispatch Station + Bookshelf */}
+      <group position={[9.6, 0, 3.8]}>
         <mesh position={[0, 0.55, 0]} receiveShadow>
-          <boxGeometry args={[0.22, 1.1, 16]} />
+          <boxGeometry args={[0.22, 1.1, 22]} />
           <meshStandardMaterial color={railColor} roughness={0.7} metalness={0.25} />
         </mesh>
         <mesh position={[0, 1.9, 0]}>
-          <boxGeometry args={[0.08, 1.6, 15.6]} />
+          <boxGeometry args={[0.08, 1.6, 21.6]} />
           <meshStandardMaterial
             color={isDark ? '#1e293b' : '#bae6fd'}
             transparent
@@ -505,9 +599,12 @@ export function LabEnvironment({
           />
         </mesh>
       </group>
+
+      {/* 3D Cron Dispatch Station */}
+      <CronDispatchStation cronJobs={cronJobs} theme={theme} onClick={onFocusCron} />
 
       {/* Technical Bookshelf on Right Side */}
-      <group position={[9.15, 0, 2.2]} rotation={[0, -Math.PI / 2, 0]}>
+      <group position={[9.15, 0, 3.4]} rotation={[0, -Math.PI / 2, 0]}>
         <RoundedBox args={[1.8, 1.85, 0.42]} radius={0.03} position={[0, 0.92, 0]} castShadow receiveShadow>
           <meshStandardMaterial color={isDark ? '#1e293b' : '#64748b'} roughness={0.6} />
         </RoundedBox>
@@ -526,7 +623,7 @@ export function LabEnvironment({
         ))}
       </group>
 
-      {/* Coffee & Break Station (Back-Right) */}
+      {/* Coffee & Break Station */}
       <group position={[8.1, 0, -5.6]} rotation={[0, -0.3, 0]}>
         <RoundedBox args={[1.9, 0.92, 0.78]} radius={0.04} position={[0, 0.46, 0]} castShadow receiveShadow>
           <meshStandardMaterial color={isDark ? '#1e293b' : '#475569'} roughness={0.5} metalness={0.25} />
@@ -548,8 +645,8 @@ export function LabEnvironment({
 
       {/* Plants */}
       <LabPlant position={[-8.3, 0, -6.1]} />
-      <LabPlant position={[-8.4, 0, 7.2]} />
-      <LabPlant position={[8.4, 0, 7.2]} />
+      <LabPlant position={[-8.4, 0, 12.8]} />
+      <LabPlant position={[8.4, 0, 12.8]} />
 
       {/* Central Gateway Hub */}
       <GatewayCore gateway={gateway} activeCount={activeCount} theme={theme} />

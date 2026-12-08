@@ -1,0 +1,75 @@
+import { CameraPreset, ThemeMode } from '../types/hermes';
+
+export interface LabSettings {
+  theme: ThemeMode;
+  showAllBubbles: boolean;
+  showHudPanels: boolean;
+  showDrone: boolean;
+  autoRotate: boolean;
+  hideIdle: boolean;
+  maxDesks: 8 | 12 | 20;
+  cameraPreset: Exclude<CameraPreset, 'focus'>;
+}
+
+const STORAGE_KEY = 'hermes-labs:settings:v1';
+
+const DEFAULT_SETTINGS: LabSettings = {
+  theme: 'dark',
+  showAllBubbles: false,
+  showHudPanels: true,
+  showDrone: true,
+  autoRotate: false,
+  hideIdle: false,
+  maxDesks: 12,
+  cameraPreset: 'overview',
+};
+
+export function loadLabSettings(): LabSettings {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<LabSettings>;
+    return {
+      theme: parsed.theme === 'light' ? 'light' : 'dark',
+      showAllBubbles:
+        typeof parsed.showAllBubbles === 'boolean'
+          ? parsed.showAllBubbles
+          : DEFAULT_SETTINGS.showAllBubbles,
+      showHudPanels:
+        typeof parsed.showHudPanels === 'boolean'
+          ? parsed.showHudPanels
+          : DEFAULT_SETTINGS.showHudPanels,
+      showDrone:
+        typeof parsed.showDrone === 'boolean'
+          ? parsed.showDrone
+          : DEFAULT_SETTINGS.showDrone,
+      autoRotate:
+        typeof parsed.autoRotate === 'boolean'
+          ? parsed.autoRotate
+          : DEFAULT_SETTINGS.autoRotate,
+      hideIdle:
+        typeof parsed.hideIdle === 'boolean'
+          ? parsed.hideIdle
+          : DEFAULT_SETTINGS.hideIdle,
+      maxDesks:
+        parsed.maxDesks === 8 || parsed.maxDesks === 20 ? parsed.maxDesks : 12,
+      cameraPreset:
+        parsed.cameraPreset === 'top' ||
+        parsed.cameraPreset === 'core' ||
+        parsed.cameraPreset === 'telemetry' ||
+        parsed.cameraPreset === 'cron'
+          ? parsed.cameraPreset
+          : 'overview',
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveLabSettings(settings: LabSettings): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}

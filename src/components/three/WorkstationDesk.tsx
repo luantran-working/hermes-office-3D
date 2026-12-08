@@ -25,6 +25,7 @@ export function WorkstationDesk({
   onSelect,
 }: WorkstationDeskProps) {
   const ringRef = useRef<THREE.Mesh>(null);
+  const beaconRef = useRef<THREE.MeshStandardMaterial>(null);
   const tickRef = useRef(-1);
   const statusMeta = getStatusMeta(agent.status);
   const isActive =
@@ -82,6 +83,9 @@ export function WorkstationDesk({
       const s = selected ? 1.04 + 0.04 * Math.sin(t * 3.5) : 1.0;
       ringRef.current.scale.set(s, s, 1);
     }
+    if (beaconRef.current && agent.has_error) {
+      beaconRef.current.emissiveIntensity = 0.6 + 1.8 * Math.abs(Math.sin(t * 6.0));
+    }
 
     // Update animated code/metrics on screens (~3 FPS when active, ~0.5 FPS when idle)
     const rate = isActive ? 3 : 0.5;
@@ -110,16 +114,36 @@ export function WorkstationDesk({
         onSelect(agent.id);
       }}
     >
-      {/* Floor Status / Selection Ring */}
+      {/* Floor Status / Error / Selection Ring */}
       <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0.2]}>
         <ringGeometry args={[1.12, selected ? 1.24 : 1.19, 48]} />
         <meshStandardMaterial
-          color={selected ? '#ffffff' : statusMeta.color}
-          emissive={statusMeta.color}
-          emissiveIntensity={selected ? 1.8 : isActive ? 1.1 : 0.25}
+          color={selected ? '#ffffff' : agent.has_error ? '#ef4444' : statusMeta.color}
+          emissive={agent.has_error ? '#ef4444' : statusMeta.color}
+          emissiveIntensity={selected ? 1.8 : agent.has_error ? 1.6 : isActive ? 1.1 : 0.25}
           side={THREE.DoubleSide}
         />
       </mesh>
+
+      {/* Red Error Alert Beacon on Desk Corner when agent has errors */}
+      {agent.has_error && (
+        <group position={[-0.78, 0.77, -0.34]}>
+          <mesh position={[0, 0.03, 0]}>
+            <cylinderGeometry args={[0.045, 0.055, 0.06, 12]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.6} />
+          </mesh>
+          <mesh position={[0, 0.09, 0]}>
+            <sphereGeometry args={[0.042, 14, 14]} />
+            <meshStandardMaterial
+              ref={beaconRef}
+              color="#ef4444"
+              emissive="#ef4444"
+              emissiveIntensity={1.8}
+            />
+          </mesh>
+          <pointLight position={[0, 0.16, 0]} color="#ef4444" intensity={1.1} distance={2.5} />
+        </group>
+      )}
 
       {/* Desk Top */}
       <RoundedBox

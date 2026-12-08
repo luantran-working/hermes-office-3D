@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
+  AlertTriangle,
   Boxes,
+  CalendarClock,
   Camera,
   Cpu,
   Eye,
@@ -10,48 +12,80 @@ import {
   MessageSquare,
   Moon,
   Plane,
-  Play,
-  Plus,
   Radio,
   RefreshCw,
   RotateCw,
   Server,
   Sun,
 } from 'lucide-react';
-import { CameraPreset, LabSnapshot, ThemeMode } from './types/hermes';
-import { buildDemoSnapshot } from './utils/demoSimulation';
+import { CameraPreset, LabSnapshot } from './types/hermes';
 import { LabScene } from './components/three/LabScene';
 import { AgentRosterPanel } from './components/hud/AgentRosterPanel';
 import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPanel';
 import { formatCompactTokens } from './utils/labLayout';
+import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
 
 function isTauriEnv(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-export function App() {
-  const [liveSnapshot, setLiveSnapshot] = useState<LabSnapshot | null>(null);
-  const [demoMode, setDemoMode] = useState<boolean>(() => !isTauriEnv());
-  const [demoTick, setDemoTick] = useState(0);
-  const [theme, setTheme] = useState<ThemeMode>('dark');
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-  const [showAllBubbles, setShowAllBubbles] = useState(false);
-  const [showHudPanels, setShowHudPanels] = useState(true);
-  const [showDrone, setShowDrone] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('overview');
+const EMPTY_SNAPSHOT: LabSnapshot = {
+  hermes_home: 'Đang kết nối Hermes cục bộ...',
+  hermes_found: false,
+  gateway: {
+    running: false,
+    pid: null,
+    version: null,
+    active_agents: 0,
+    updated_at: null,
+    platforms: [],
+  },
+  agents: [],
+  flows: [],
+  processes: [],
+  delegations: [],
+  kanban_tasks: [],
+  cron_jobs: [],
+  errors: [],
+  events: [],
+  stats: {
+    total_sessions: 0,
+    total_messages: 0,
+    total_tool_calls: 0,
+    total_input_tokens: 0,
+    total_output_tokens: 0,
+    total_cache_read_tokens: 0,
+    total_api_calls: 0,
+    today_tokens: 0,
+    today_tool_calls: 0,
+    model_breakdown: [],
+  },
+  collected_at: 0,
+};
 
-  // Subscribe to Tauri live telemetry events & initial snapshot
+export function App() {
+  const [settings, setSettings] = useState<LabSettings>(() => loadLabSettings());
+  const [snapshot, setSnapshot] = useState<LabSnapshot>(EMPTY_SNAPSHOT);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>(settings.cameraPreset);
+  const tauriAvailable = isTauriEnv();
+
+  // Persist user settings to localStorage whenever updated
   useEffect(() => {
-    if (!isTauriEnv()) return;
+    saveLabSettings(settings);
+  }, [settings]);
+
+  // Sync maxDesks setting to Rust poller & subscribe to live telemetry
+  useEffect(() => {
+    if (!tauriAvailable) return;
 
     let unlistenFn: (() => void) | undefined;
-    invoke<LabSnapshot>('get_lab_snapshot')
-      .then((snap) => setLiveSnapshot(snap))
+    invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
+      .then((snap) => setSnapshot(snap))
       .catch((err) => console.error('Failed to fetch initial lab snapshot:', err));
 
     listen<LabSnapshot>('lab-snapshot', (event) => {
-      setLiveSnapshot(event.payload);
+      setSnapshot(event.payload);
     })
       .then((unlisten) => {
         unlistenFn = unlisten;
@@ -61,23 +95,54 @@ export function App() {
     return () => {
       if (unlistenFn) unlistenFn();
     };
+  }, [tauriAvailable]);
+
+  useEffect(() => {
+    if (!tauriAvailable) return;
+    invoke('set_max_desks', { maxDesks: settings.maxDesks }).catch(console.error);
+  }, [tauriAvailable, settings.maxDesks]);
+
+  const handleCameraPreset = useCallback((preset: Exclude<CameraPreset, 'focus'>) => {
+    setCameraPreset(preset);
+    setSettings((prev) => ({ ...prev, cameraPreset: preset }));
   }, []);
 
-  // Demo animation timer when Demo Swarm mode is active
+  // Global keyboard shortcuts (1-5 camera presets, T theme, Space autoRotate, H HUD, Esc clear)
   useEffect(() => {
-    if (!demoMode) return;
-    const id = window.setInterval(() => {
-      setDemoTick((t) => t + 1);
-    }, 2200);
-    return () => window.clearInterval(id);
-  }, [demoMode]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
 
-  const snapshot = useMemo<LabSnapshot>(() => {
-    if (demoMode || !liveSnapshot) {
-      return buildDemoSnapshot(demoTick);
-    }
-    return liveSnapshot;
-  }, [demoMode, liveSnapshot, demoTick]);
+      if (e.key === '1') handleCameraPreset('overview');
+      else if (e.key === '2') handleCameraPreset('top');
+      else if (e.key === '3') handleCameraPreset('core');
+      else if (e.key === '4') handleCameraPreset('telemetry');
+      else if (e.key === '5') handleCameraPreset('cron');
+      else if (e.key.toLowerCase() === 't') {
+        setSettings((prev) => ({
+          ...prev,
+          theme: prev.theme === 'dark' ? 'light' : 'dark',
+        }));
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        setSettings((prev) => ({ ...prev, autoRotate: !prev.autoRotate }));
+      } else if (e.key.toLowerCase() === 'h') {
+        setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }));
+      } else if (e.key === 'Escape') {
+        setSelectedAgentId(null);
+        handleCameraPreset('overview');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleCameraPreset]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -88,6 +153,7 @@ export function App() {
     (a) => a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
   ).length;
 
+  const errorAgentCount = snapshot.agents.filter((a) => a.has_error).length;
   const systemTotalTokens =
     snapshot.stats.total_input_tokens + snapshot.stats.total_output_tokens;
 
@@ -99,33 +165,27 @@ export function App() {
   };
 
   const handleRefresh = () => {
-    if (isTauriEnv() && !demoMode) {
-      invoke<LabSnapshot>('get_lab_snapshot')
-        .then((snap) => setLiveSnapshot(snap))
-        .catch(console.error);
-    } else {
-      setDemoTick((t) => t + 1);
-    }
-  };
-
-  const handleDemoStep = () => {
-    if (!demoMode) setDemoMode(true);
-    setDemoTick((t) => t + 1);
+    if (!tauriAvailable) return;
+    invoke<LabSnapshot>('get_lab_snapshot', { maxDesks: settings.maxDesks })
+      .then((snap) => setSnapshot(snap))
+      .catch(console.error);
   };
 
   return (
-    <div className="app-shell" data-theme={theme}>
+    <div className="app-shell" data-theme={settings.theme}>
       {/* Fullscreen 3D Lab Viewport */}
       <div className="canvas-layer">
         <LabScene
           snapshot={snapshot}
-          theme={theme}
+          theme={settings.theme}
           selectedAgentId={selectedAgentId}
           onSelectAgent={handleSelectAgent}
-          onFocusTelemetry={() => setCameraPreset('telemetry')}
-          showAllBubbles={showAllBubbles}
-          showDrone={showDrone}
-          autoRotate={autoRotate}
+          onFocusTelemetry={() => handleCameraPreset('telemetry')}
+          onFocusCron={() => handleCameraPreset('cron')}
+          showAllBubbles={settings.showAllBubbles}
+          showDrone={settings.showDrone}
+          autoRotate={settings.autoRotate}
+          hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
         />
       </div>
@@ -159,16 +219,38 @@ export function App() {
                   Gateway {snapshot.gateway.running ? 'ONLINE' : 'OFFLINE'}
                   {snapshot.gateway.version ? ` v${snapshot.gateway.version}` : ''}
                 </span>
+                <span
+                  className="pill"
+                  style={{
+                    color: tauriAvailable ? '#0ea5e9' : '#f59e0b',
+                    borderColor: tauriAvailable
+                      ? 'rgba(14, 165, 233, 0.35)'
+                      : 'rgba(245, 158, 11, 0.35)',
+                  }}
+                >
+                  <Radio size={11} />
+                  {tauriAvailable ? 'LIVE HERMES' : 'CHƯA KẾT NỐI TAURI'}
+                </span>
                 <button
                   type="button"
                   className="pill"
                   style={{ cursor: 'pointer', color: '#0ea5e9', borderColor: 'rgba(14,165,233,0.35)' }}
-                  onClick={() => setCameraPreset('telemetry')}
-                  title="Zoom đến Bảng Token & KPI 3D trong phòng lab"
+                  onClick={() => handleCameraPreset('telemetry')}
+                  title="Zoom đến Bảng Token & KPI 3D (Phím 4)"
                 >
                   <Cpu size={12} />
                   <span className="mono">{formatCompactTokens(systemTotalTokens)} tok</span>
                 </button>
+                {errorAgentCount > 0 && (
+                  <span
+                    className="pill"
+                    style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.4)' }}
+                    title="Số agent có cảnh báo lỗi trong errors.log"
+                  >
+                    <AlertTriangle size={12} />
+                    {errorAgentCount} lỗi
+                  </span>
+                )}
               </div>
               <div className="brand-sub mono">{snapshot.hermes_home}</div>
             </div>
@@ -178,54 +260,75 @@ export function App() {
             <button
               type="button"
               className={`btn ${cameraPreset === 'overview' ? 'active' : ''}`}
-              onClick={() => setCameraPreset('overview')}
+              onClick={() => handleCameraPreset('overview')}
+              title="Phím 1"
             >
               <Camera size={13} /> Toàn cảnh
             </button>
             <button
               type="button"
               className={`btn ${cameraPreset === 'top' ? 'active' : ''}`}
-              onClick={() => setCameraPreset('top')}
+              onClick={() => handleCameraPreset('top')}
+              title="Phím 2"
             >
               Mặt bằng
             </button>
             <button
               type="button"
               className={`btn ${cameraPreset === 'core' ? 'active' : ''}`}
-              onClick={() => setCameraPreset('core')}
+              onClick={() => handleCameraPreset('core')}
+              title="Phím 3"
             >
               <Server size={13} /> Core
             </button>
             <button
               type="button"
               className={`btn ${cameraPreset === 'telemetry' ? 'active' : ''}`}
-              onClick={() => setCameraPreset('telemetry')}
+              onClick={() => handleCameraPreset('telemetry')}
+              title="Phím 4"
             >
-              <Cpu size={13} /> Bảng Token 3D
+              <Cpu size={13} /> Token 3D
+            </button>
+            <button
+              type="button"
+              className={`btn ${cameraPreset === 'cron' ? 'active' : ''}`}
+              onClick={() => handleCameraPreset('cron')}
+              title="Phím 5"
+            >
+              <CalendarClock size={13} /> Cron 3D
             </button>
 
             <button
               type="button"
-              className={`btn ${autoRotate ? 'active' : ''}`}
-              onClick={() => setAutoRotate((v) => !v)}
-              title="Tự động xoay camera tham quan phòng lab"
+              className={`btn ${settings.autoRotate ? 'active' : ''}`}
+              onClick={() =>
+                setSettings((prev) => ({ ...prev, autoRotate: !prev.autoRotate }))
+              }
+              title="Tự động xoay camera (Space)"
             >
               <RotateCw size={13} />
             </button>
 
             <button
               type="button"
-              className={`btn ${showDrone ? 'active' : ''}`}
-              onClick={() => setShowDrone((v) => !v)}
-              title="Bật/tắt Drone tuần tra trong lab"
+              className={`btn ${settings.showDrone ? 'active' : ''}`}
+              onClick={() =>
+                setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))
+              }
+              title="Bật/tắt Drone tuần tra"
             >
               <Plane size={13} />
             </button>
 
             <button
               type="button"
-              className={`btn ${showAllBubbles ? 'active' : ''}`}
-              onClick={() => setShowAllBubbles((v) => !v)}
+              className={`btn ${settings.showAllBubbles ? 'active' : ''}`}
+              onClick={() =>
+                setSettings((prev) => ({
+                  ...prev,
+                  showAllBubbles: !prev.showAllBubbles,
+                }))
+              }
               title="Hiện bong bóng trạng thái trên đầu mọi nhân viên"
             >
               <MessageSquare size={13} />
@@ -234,39 +337,23 @@ export function App() {
             <button
               type="button"
               className="btn"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              title="Chuyển chế độ Sáng / Tối cho cả phòng Lab 3D & HUD"
+              onClick={() =>
+                setSettings((prev) => ({
+                  ...prev,
+                  theme: prev.theme === 'dark' ? 'light' : 'dark',
+                }))
+              }
+              title="Đổi Sáng / Tối (Phím T)"
             >
-              {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-              {theme === 'dark' ? 'Sáng' : 'Tối'}
+              {settings.theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+              {settings.theme === 'dark' ? 'Sáng' : 'Tối'}
             </button>
-
-            <button
-              type="button"
-              className={`btn ${demoMode ? 'active' : ''}`}
-              onClick={() => setDemoMode((v) => !v)}
-              title="Chuyển đổi giữa dữ liệu Hermes thật trên máy và Demo Swarm"
-            >
-              {demoMode ? <Play size={13} /> : <Radio size={13} />}
-              {demoMode ? 'Demo Swarm' : 'Live Hermes'}
-            </button>
-
-            {demoMode && (
-              <button
-                type="button"
-                className="btn"
-                onClick={handleDemoStep}
-                title="Đẩy nhanh chu kỳ mô phỏng"
-              >
-                <Plus size={13} /> Next Step
-              </button>
-            )}
 
             <button
               type="button"
               className="btn"
               onClick={handleRefresh}
-              title="Làm mới dữ liệu"
+              title="Làm mới dữ liệu Hermes"
             >
               <RefreshCw size={13} />
             </button>
@@ -274,21 +361,34 @@ export function App() {
             <button
               type="button"
               className="btn"
-              onClick={() => setShowHudPanels((v) => !v)}
-              title="Ẩn/hiện bảng điều khiển hai bên"
+              onClick={() =>
+                setSettings((prev) => ({
+                  ...prev,
+                  showHudPanels: !prev.showHudPanels,
+                }))
+              }
+              title="Ẩn/hiện bảng điều khiển (Phím H)"
             >
-              {showHudPanels ? <EyeOff size={13} /> : <Eye size={13} />}
+              {settings.showHudPanels ? <EyeOff size={13} /> : <Eye size={13} />}
             </button>
           </div>
         </div>
 
         {/* Side Panels */}
-        {showHudPanels ? (
+        {settings.showHudPanels ? (
           <div className="middle-grid">
             <div className="left-rail">
               <AgentRosterPanel
                 agents={snapshot.agents}
                 selectedAgentId={selectedAgentId}
+                maxDesks={settings.maxDesks}
+                hideIdle={settings.hideIdle}
+                onChangeMaxDesks={(n) =>
+                  setSettings((prev) => ({ ...prev, maxDesks: n }))
+                }
+                onToggleHideIdle={() =>
+                  setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
+                }
                 onSelectAgent={(id) => handleSelectAgent(id)}
               />
             </div>
@@ -298,13 +398,18 @@ export function App() {
                 selectedAgent={selectedAgent}
                 agents={snapshot.agents}
                 events={snapshot.events}
+                errors={snapshot.errors}
                 processes={snapshot.processes}
+                kanbanTasks={snapshot.kanban_tasks}
+                cronJobs={snapshot.cron_jobs}
                 stats={snapshot.stats}
                 onClearSelection={() => {
                   setSelectedAgentId(null);
-                  setCameraPreset('overview');
+                  handleCameraPreset('overview');
                 }}
-                onFocusTelemetryBoard={() => setCameraPreset('telemetry')}
+                onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
+                onFocusCronStation={() => handleCameraPreset('cron')}
+                onRefresh={handleRefresh}
               />
             </div>
           </div>
@@ -319,24 +424,28 @@ export function App() {
               Nhân viên: <strong>{snapshot.agents.length}</strong>
             </span>
             <span className="stat-item">
-              Đang hoạt động: <strong style={{ color: '#0ea5e9' }}>{activeCount}</strong>
+              Đang chạy: <strong style={{ color: '#0ea5e9' }}>{activeCount}</strong>
             </span>
             <span className="stat-item">
-              Luồng kết nối: <strong style={{ color: '#f59e0b' }}>{snapshot.flows.length}</strong>
+              Kanban: <strong style={{ color: '#818cf8' }}>{snapshot.kanban_tasks.length}</strong>
             </span>
             <span className="stat-item">
-              Tool calls: <strong style={{ color: '#10b981' }}>{snapshot.stats.total_tool_calls.toLocaleString('en-US')}</strong>
+              Cron: <strong style={{ color: '#10b981' }}>{snapshot.cron_jobs.length}</strong>
             </span>
             <span className="stat-item">
-              Tokens 24h: <strong className="mono">{formatCompactTokens(snapshot.stats.today_tokens)}</strong>
+              Tool calls:{' '}
+              <strong style={{ color: '#f59e0b' }}>
+                {snapshot.stats.total_tool_calls.toLocaleString('en-US')}
+              </strong>
             </span>
             <span className="stat-item">
-              Tổng Tokens: <strong className="mono">{formatCompactTokens(systemTotalTokens)}</strong>
+              Tổng Tokens:{' '}
+              <strong className="mono">{formatCompactTokens(systemTotalTokens)}</strong>
             </span>
           </div>
 
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Kéo chuột xoay 3D · Click bàn/nhân viên xem code & luồng · Click Bảng Token 3D để zoom
+            Phím tắt: 1-5 Đổi góc · T Sáng/Tối · Space Tự xoay · H Ẩn HUD · Esc Thoát chọn
           </div>
         </div>
       </div>

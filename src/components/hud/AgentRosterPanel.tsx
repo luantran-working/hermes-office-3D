@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Users, Cpu, Wrench } from 'lucide-react';
+import { AlertTriangle, Cpu, EyeOff, Users, Wrench } from 'lucide-react';
 import { AgentNode } from '../../types/hermes';
 import { formatCompactTokens, formatRelativeTime, getStatusMeta } from '../../utils/labLayout';
 
 interface AgentRosterPanelProps {
   agents: AgentNode[];
   selectedAgentId: string | null;
+  maxDesks: 8 | 12 | 20;
+  hideIdle: boolean;
+  onChangeMaxDesks: (n: 8 | 12 | 20) => void;
+  onToggleHideIdle: () => void;
   onSelectAgent: (id: string) => void;
 }
 
@@ -14,6 +18,10 @@ type FilterMode = 'all' | 'active' | 'idle';
 export function AgentRosterPanel({
   agents,
   selectedAgentId,
+  maxDesks,
+  hideIdle,
+  onChangeMaxDesks,
+  onToggleHideIdle,
   onSelectAgent,
 }: AgentRosterPanelProps) {
   const [query, setQuery] = useState('');
@@ -38,14 +46,34 @@ export function AgentRosterPanel({
 
   return (
     <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <div className="panel-header">
+      <div className="panel-header" style={{ gap: '6px' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
           <Users size={14} color="#0ea5e9" />
-          Nhân viên Lab ({filteredAgents.length}/{agents.length})
+          Nhân viên ({filteredAgents.length}/{agents.length})
         </span>
-        <span className="mono" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-          DESKS
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <button
+            type="button"
+            className={`btn ${hideIdle ? 'active' : ''}`}
+            style={{ padding: '2px 6px', fontSize: '10px' }}
+            onClick={onToggleHideIdle}
+            title="Ẩn các bàn đang nghỉ trong phòng 3D"
+          >
+            <EyeOff size={10} /> Ẩn nghỉ
+          </button>
+          <button
+            type="button"
+            className="btn mono"
+            style={{ padding: '2px 6px', fontSize: '10px' }}
+            onClick={() => {
+              const next = maxDesks === 8 ? 12 : maxDesks === 12 ? 20 : 8;
+              onChangeMaxDesks(next);
+            }}
+            title="Đổi số bàn tối đa (8 / 12 / 20)"
+          >
+            {maxDesks} bàn
+          </button>
+        </div>
       </div>
 
       {/* Search & Status Filters */}
@@ -92,10 +120,16 @@ export function AgentRosterPanel({
                 key={agent.id}
                 type="button"
                 className={`agent-card ${isSelected ? 'selected' : ''}`}
+                style={{
+                  borderColor: agent.has_error && !isSelected ? 'rgba(239,68,68,0.55)' : undefined,
+                }}
                 onClick={() => onSelectAgent(agent.id)}
               >
                 <div className="agent-card-top">
-                  <span className="agent-card-name">{agent.name}</span>
+                  <span className="agent-card-name" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    {agent.has_error && <AlertTriangle size={12} color="#ef4444" style={{ flexShrink: 0 }} />}
+                    {agent.name}
+                  </span>
                   <span
                     className="pill"
                     style={{
@@ -148,6 +182,9 @@ export function AgentRosterPanel({
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                     <Wrench size={11} /> {agent.tool_call_count} tools
                   </span>
+                  {agent.parent_session_id && (
+                    <span style={{ color: '#818cf8' }}>↳ child</span>
+                  )}
                 </div>
               </button>
             );
