@@ -510,7 +510,7 @@ export function App() {
           autoRotate={settings.autoRotate}
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
-          quality={compactViewport ? 'lite' : 'high'}
+          quality={compactViewport && tauriAvailable ? 'lite' : 'high'}
         />
       </div>
 
