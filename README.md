@@ -11,9 +11,10 @@
 [![Three.js](https://img.shields.io/badge/Three.js-R3F-000000?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![Rust](https://img.shields.io/badge/Backend-Rust%20%2B%20SQLite-DEA584?style=flat-square&logo=rust&logoColor=111)](https://www.rust-lang.org/)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Web%20%7C%20Android-0EA5E9?style=flat-square)]()
+[![Live demo](https://img.shields.io/badge/live%20demo-try%20in%20browser-0ea5e9?style=flat-square)](https://luantran-working.github.io/hermes-office-3D/)
 [![Release](https://img.shields.io/github/v/release/luantran-working/hermes-office-3D?style=flat-square&label=download&color=22c55e)](https://github.com/luantran-working/hermes-office-3D/releases/latest)
 
-[🎬 Video Preview](#preview) · [📸 Screenshots](#screenshots) · [🇺🇸 English Docs](#english) · [🇻🇳 Tài liệu Tiếng Việt](#tieng-viet)
+[🌐 Live demo in browser](https://luantran-working.github.io/hermes-office-3D/) · [🎬 Video Preview](#preview) · [📸 Screenshots](#screenshots) · [🇺🇸 English Docs](#english) · [🇻🇳 Tài liệu Tiếng Việt](#tieng-viet)
 
 </div>
 
