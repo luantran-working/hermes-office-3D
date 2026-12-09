@@ -81,6 +81,16 @@ export interface Translations {
   settingFullscreen: string;
   settingScreenshot: string;
   settingRefreshNow: string;
+  settingUpdatesTitle: string;
+  settingAppVersion: (v: string) => string;
+  settingCheckUpdates: string;
+  settingCheckingUpdates: string;
+  settingUpdateAvailable: (v: string) => string;
+  settingUpToDate: string;
+  settingDownloadInstall: string;
+  settingUpdateProgress: (percent: number) => string;
+  settingUpdateRestart: string;
+  settingUpdateError: (msg: string) => string;
   allProjects: string;
   newTaskBtn: string;
   newModalTitle: string;
@@ -275,6 +285,16 @@ const EN: Translations = {
   settingFullscreen: 'Fullscreen (F11)',
   settingScreenshot: 'Capture Office 3D Screenshot',
   settingRefreshNow: 'Refresh Data Now',
+  settingUpdatesTitle: 'Application Updates',
+  settingAppVersion: (v) => `Version ${v}`,
+  settingCheckUpdates: 'Check for Updates',
+  settingCheckingUpdates: 'Checking…',
+  settingUpdateAvailable: (v) => `Version ${v} is available`,
+  settingUpToDate: 'You are on the latest version',
+  settingDownloadInstall: 'Download & Install',
+  settingUpdateProgress: (percent) => `Downloading… ${percent}%`,
+  settingUpdateRestart: 'Restarting to finish the update…',
+  settingUpdateError: (msg) => `Update failed: ${msg}`,
   allProjects: 'All Projects',
   newTaskBtn: 'New',
   newModalTitle: 'Launch Agent / Kanban Task',
@@ -461,6 +481,16 @@ const VI: Translations = {
   settingFullscreen: 'Toàn màn hình (F11)',
   settingScreenshot: 'Chụp ảnh Office 3D',
   settingRefreshNow: 'Làm mới dữ liệu ngay',
+  settingUpdatesTitle: 'Cập nhật ứng dụng',
+  settingAppVersion: (v) => `Phiên bản ${v}`,
+  settingCheckUpdates: 'Kiểm tra cập nhật',
+  settingCheckingUpdates: 'Đang kiểm tra…',
+  settingUpdateAvailable: (v) => `Đã có phiên bản ${v}`,
+  settingUpToDate: 'Bạn đang dùng phiên bản mới nhất',
+  settingDownloadInstall: 'Tải và cài đặt',
+  settingUpdateProgress: (percent) => `Đang tải… ${percent}%`,
+  settingUpdateRestart: 'Khởi động lại để hoàn tất cập nhật…',
+  settingUpdateError: (msg) => `Cập nhật thất bại: ${msg}`,
   allProjects: 'Tất cả dự án',
   newTaskBtn: 'Tạo mới',
   newModalTitle: 'Khởi chạy Agent / Tạo Task Kanban',

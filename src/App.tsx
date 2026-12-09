@@ -18,6 +18,7 @@ import { BottomBar } from './components/hud/BottomBar';
 import { SettingsModal } from './components/hud/SettingsModal';
 import { getTranslations } from './utils/i18n';
 import { dispatchOsNotification } from './utils/notifications';
+import { checkForUpdate } from './utils/updater';
 import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 import {
@@ -153,6 +154,26 @@ export function App() {
       setToast((cur) => (cur === msg ? null : cur));
     }, 3500);
   }, []);
+
+  // Silent update probe on launch: only surfaces a toast when a newer build exists.
+  useEffect(() => {
+    if (!desktopRuntime) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      checkForUpdate()
+        .then((result) => {
+          if (cancelled || result.status !== 'available') return;
+          showToast(tr.settingUpdateAvailable(result.version));
+        })
+        .catch(() => {
+          // offline / updater endpoint unreachable — stay quiet on startup
+        });
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [desktopRuntime, showToast, tr]);
 
   useEffect(() => {
     if (!desktopRuntime) return;

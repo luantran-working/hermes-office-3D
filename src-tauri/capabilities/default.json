@@ -7,6 +7,9 @@
     "core:default",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
-    "notification:default"
+    "notification:default",
+    "core:app:allow-version",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

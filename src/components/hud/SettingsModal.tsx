@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction } from 'react';
+import { Dispatch, SetStateAction, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity,
@@ -18,6 +18,7 @@ import {
   Navigation,
   PawPrint,
   Plane,
+  Download,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -53,6 +54,13 @@ import {
   unlockAudioContext,
 } from '../../utils/soundEffects';
 import { buildEnglishVoiceLine } from '../../utils/voiceLines';
+import {
+  checkForUpdate,
+  downloadAndInstallUpdate,
+  getAppVersion,
+  isUpdaterSupported,
+  type UpdateCheckResult,
+} from '../../utils/updater';
 
 interface SettingsModalProps {
   tr: Translations;
@@ -111,6 +119,51 @@ export function SettingsModal({
   onToast,
   onClose,
 }: SettingsModalProps) {
+  const updaterAvailable = desktopRuntime && isUpdaterSupported();
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!updaterAvailable) return;
+    let cancelled = false;
+    getAppVersion().then((v) => {
+      if (!cancelled) setAppVersion(v);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [updaterAvailable]);
+
+  const handleCheckUpdates = async () => {
+    if (updateBusy) return;
+    setUpdateBusy(true);
+    setUpdatePercent(null);
+    setUpdateCheck(null);
+    const result = await checkForUpdate();
+    if (result.status === 'available') setAppVersion(result.currentVersion);
+    setUpdateCheck(result);
+    setUpdateBusy(false);
+  };
+
+  const handleInstallUpdate = async () => {
+    if (updateCheck?.status !== 'available' || updateBusy) return;
+    setUpdateBusy(true);
+    setUpdatePercent(0);
+    try {
+      await downloadAndInstallUpdate(updateCheck.update, (progress) => {
+        setUpdatePercent(progress.percent);
+      });
+      onToast(tr.settingUpdateRestart);
+    } catch (err) {
+      setUpdatePercent(null);
+      setUpdateBusy(false);
+      setUpdateCheck({ status: 'error', message: String(err) });
+      onToast(tr.settingUpdateError(String(err)));
+    }
+  };
+
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog-modal" onClick={(e) => e.stopPropagation()}>
@@ -677,6 +730,79 @@ export function SettingsModal({
                   </div>
                 </div>
               </>
+            )}
+
+            {updaterAvailable && (
+              <div
+                className="setting-row"
+                style={{ cursor: 'default', flexDirection: 'column', alignItems: 'stretch', gap: '6px' }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px' }}>
+                  <Download size={13} color="#22c55e" /> {tr.settingUpdatesTitle}
+                </span>
+                <span className="mono" style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                  {appVersion ? tr.settingAppVersion(appVersion) : '…'}
+                </span>
+
+                {updatePercent !== null && (
+                  <div
+                    style={{ height: 4, borderRadius: 2, background: 'rgba(148, 163, 184, 0.25)', overflow: 'hidden' }}
+                    role="progressbar"
+                    aria-valuenow={updatePercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${updatePercent}%`,
+                        background: '#22c55e',
+                        transition: 'width 150ms linear',
+                      }}
+                    />
+                  </div>
+                )}
+
+                {updateCheck?.status === 'current' && (
+                  <span style={{ fontSize: '10.5px', color: '#22c55e' }}>{tr.settingUpToDate}</span>
+                )}
+                {updateCheck?.status === 'available' && (
+                  <span style={{ fontSize: '10.5px', color: '#38bdf8' }}>
+                    {tr.settingUpdateAvailable(updateCheck.version)}
+                  </span>
+                )}
+                {updateCheck?.status === 'error' && (
+                  <span style={{ fontSize: '10.5px', color: '#f87171' }}>
+                    {tr.settingUpdateError(updateCheck.message)}
+                  </span>
+                )}
+
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flex: 1, justifyContent: 'center', padding: '6px' }}
+                    onClick={handleCheckUpdates}
+                    disabled={updateBusy}
+                  >
+                    <RefreshCw size={13} />
+                    {updateBusy && updatePercent === null ? tr.settingCheckingUpdates : tr.settingCheckUpdates}
+                  </button>
+
+                  {updateCheck?.status === 'available' && (
+                    <button
+                      type="button"
+                      className="btn active"
+                      style={{ flex: 1, justifyContent: 'center', padding: '6px' }}
+                      onClick={handleInstallUpdate}
+                      disabled={updateBusy}
+                    >
+                      <Download size={13} />
+                      {updatePercent !== null ? tr.settingUpdateProgress(updatePercent) : tr.settingDownloadInstall}
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
             <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
