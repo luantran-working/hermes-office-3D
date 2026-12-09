@@ -1,6 +1,6 @@
 [package]
 name = "hermes-office-3d"
-version = "0.1.3"
+version = "0.1.4"
 description = "Hermes Office 3D — Multi-Agent 3D Observatory for Hermes"
 authors = ["Hermes Office 3D"]
 edition = "2021"
@@ -24,3 +24,6 @@ tauri-plugin-process = "2.4.0"
 # Debug APKs ship the .so to devices: strip DWARF so the APK stays installable (~137 MB -> ~20 MB).
 [profile.dev]
 strip = "debuginfo"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri-plugin-single-instance = "2.5.5"

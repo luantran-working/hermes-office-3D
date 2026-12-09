@@ -267,10 +267,36 @@ pub fn run() {
         auth_token: Arc::clone(&bridge_token),
     };
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    // One instance only: relaunching the exe while it sits in the tray brings the
+    // existing window back instead of spawning a second office + tray icon.
+    // (Must be the first plugin registered.)
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }));
+    }
+
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // Closing the window must not kill the app: it keeps living in the
+        // system tray (mini-tray mode). Quitting goes through tray -> Quit.
+        .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            #[cfg(not(desktop))]
+            {
+                // Mobile: default behaviour (closing the app window quits).
+                let _ = (window, event);
+            }
+        })
         .manage(PollerConfig {
             max_desks,
             active_chat_pids,
