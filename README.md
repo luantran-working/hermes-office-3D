@@ -244,6 +244,23 @@ Xem thêm hướng dẫn kết nối qua Tailscale HTTPS và chạy APK Android 
 
 ---
 
+## 🚀 Releasing
+
+Releases are built and signed in CI (`.github/workflows/release.yml`, `tauri-apps/tauri-action`):
+
+```bash
+npm version 0.2.0 --no-git-tag-version   # bump package.json/package-lock.json
+# also bump src-tauri/tauri.conf.json + src-tauri/Cargo.toml to the same version
+git commit -am "chore(release): 0.2.0"
+git tag -a v0.2.0 -m "Hermes Office 3D v0.2.0"
+git push origin master --tags
+```
+
+The workflow builds the NSIS installer on `windows-latest`, signs it with the updater key
+(`TAURI_SIGNING_PRIVATE_KEY*` secrets), publishes the GitHub Release and regenerates
+`latest.json` — which is exactly what installed apps read for auto-update. Run the workflow
+manually (`workflow_dispatch`) to produce signed installers without publishing.
+
 ## 📄 License
 
 Released under the [MIT License](LICENSE) © 2026 Luân Trần ([luantran-working](https://github.com/luantran-working)).
