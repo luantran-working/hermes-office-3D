@@ -33,6 +33,8 @@ interface LabSceneProps {
   onInspectTerminal: (id: string) => void;
   onFocusTelemetry: () => void;
   onFocusCron: () => void;
+  onFocusCore?: () => void;
+  onInteractSfx?: (kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core') => void;
   onRegisterCapture?: (fn: () => Promise<Blob | null>) => void;
   showAllBubbles: boolean;
   showDrone: boolean;
@@ -125,6 +127,8 @@ export function LabScene({
   onInspectTerminal,
   onFocusTelemetry,
   onFocusCron,
+  onFocusCore,
+  onInteractSfx,
   onRegisterCapture,
   showAllBubbles,
   showDrone,
@@ -134,6 +138,7 @@ export function LabScene({
   cameraPreset,
   quality = 'high',
 }: LabSceneProps) {
+  const restroomOccupiedRef = useRef(false);
   const lite = quality === 'lite';
   const visibleAgents = useMemo(() => {
     return snapshot.agents.filter((a) => {
@@ -244,8 +249,11 @@ export function LabScene({
         theme={theme}
         lang={lang}
         showDrone={showDrone}
+        restroomOccupiedRef={restroomOccupiedRef}
         onFocusTelemetry={onFocusTelemetry}
         onFocusCron={onFocusCron}
+        onFocusCore={onFocusCore}
+        onInteractStation={(st) => onInteractSfx?.(st)}
       />
 
       {visibleAgents.map((agent) => {
@@ -273,6 +281,7 @@ export function LabScene({
               selected={isSelected}
               showBubble={showAllBubbles}
               lang={lang}
+              restroomOccupiedRef={restroomOccupiedRef}
               onSelect={(id) => onSelectAgent(id)}
               onDoubleClick={(id) => onInspectTerminal(id)}
             />
@@ -282,7 +291,7 @@ export function LabScene({
 
       <DataFlowBeams flows={snapshot.flows} placements={placements} />
 
-      {showPets && <LabPets />}
+      {showPets && <LabPets onInteractPet={(pet) => onInteractSfx?.(pet)} />}
     </Canvas>
   );
 }

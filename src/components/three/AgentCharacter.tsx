@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { AgentNode } from '../../types/hermes';
-import { Language } from '../../utils/i18n';
+import { getTranslations, Language } from '../../utils/i18n';
 import {
   DeskPlacement,
   getChannelPalette,
@@ -17,12 +17,16 @@ interface AgentCharacterProps {
   selected: boolean;
   showBubble: boolean;
   lang: Language;
+  restroomOccupiedRef?: MutableRefObject<boolean>;
   onSelect: (id: string) => void;
   onDoubleClick?: (id: string) => void;
 }
 
 const COFFEE_SPOT = new THREE.Vector3(7.1, 0, -4.45);
 const COFFEE_FACING_ROT = -0.52;
+
+const RESTROOM_SPOT = new THREE.Vector3(-8.22, 0, -5.05);
+const RESTROOM_FACING_ROT = Math.PI / 2; // Face -X toward vanity sink & mirror
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -36,41 +40,7 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + diff * t;
 }
 
-/**
- * Builds an obstacle-free corridor path from any workstation seat to the central aisle
- * (z = -3.25) and on to the coffee bar, avoiding every desk, chair, and server rack.
- */
-function buildDeskToCoffeeCurve(
-  seatWorld: THREE.Vector3,
-  placement: DeskPlacement
-): THREE.CatmullRomCurve3 {
-  const [px, , pz] = placement.position;
-  const isLeft = placement.wing === 'left';
-  const isOuter = Math.abs(px) > 5.0;
-
-  // Step sideways out of the chair into the open column lane
-  const stepOutX = isOuter ? (isLeft ? -5.05 : 5.05) : isLeft ? -1.85 : 1.85;
-  const stepOut = new THREE.Vector3(stepOutX, 0, seatWorld.z);
-
-  // Open horizontal row corridor behind/between desk rows
-  const corridorZ = pz + 1.55;
-  const aisleX = isLeft ? -0.65 : 0.65;
-
-  const points: THREE.Vector3[] = [seatWorld.clone(), stepOut];
-
-  if (isOuter) {
-    points.push(new THREE.Vector3(stepOutX, 0, corridorZ));
-  }
-  points.push(new THREE.Vector3(aisleX, 0, corridorZ));
-  // Travel along central aisle up to the open front-hall lane (z = -3.25)
-  if (corridorZ > -2.5) {
-    points.push(new THREE.Vector3(aisleX, 0, -3.25));
-  }
-  points.push(new THREE.Vector3(2.2, 0, -3.25));
-  points.push(new THREE.Vector3(5.6, 0, -3.35));
-  points.push(COFFEE_SPOT.clone());
-
-  // Deduplicate very close consecutive points so CatmullRom tangents stay stable
+function dedupeCurvePoints(points: THREE.Vector3[]): THREE.CatmullRomCurve3 {
   const deduped: THREE.Vector3[] = [];
   for (const p of points) {
     if (deduped.length === 0 || deduped[deduped.length - 1].distanceTo(p) > 0.25) {
@@ -78,6 +48,38 @@ function buildDeskToCoffeeCurve(
     }
   }
   return new THREE.CatmullRomCurve3(deduped, false, 'catmullrom', 0.25);
+}
+
+/**
+ * Shared obstacle-free corridor router from any workstation seat along the row lane
+ * and central aisle up to the open front hall, then onto destination waypoints.
+ */
+function buildDeskCorridorCurve(
+  seatWorld: THREE.Vector3,
+  placement: DeskPlacement,
+  frontWaypoints: THREE.Vector3[]
+): THREE.CatmullRomCurve3 {
+  const [px, , pz] = placement.position;
+  const isLeft = placement.wing === 'left';
+  const isOuter = Math.abs(px) > 5.0;
+
+  const stepOutX = isOuter ? (isLeft ? -5.05 : 5.05) : isLeft ? -1.85 : 1.85;
+  const stepOut = new THREE.Vector3(stepOutX, 0, seatWorld.z);
+  const corridorZ = pz + 1.55;
+  const aisleX = isLeft ? -0.65 : 0.65;
+
+  const points: THREE.Vector3[] = [seatWorld.clone(), stepOut];
+  if (isOuter) {
+    points.push(new THREE.Vector3(stepOutX, 0, corridorZ));
+  }
+  points.push(new THREE.Vector3(aisleX, 0, corridorZ));
+  if (corridorZ > -2.5) {
+    points.push(new THREE.Vector3(aisleX, 0, -3.25));
+  }
+  for (const wp of frontWaypoints) {
+    points.push(wp);
+  }
+  return dedupeCurvePoints(points);
 }
 
 /**
@@ -104,14 +106,7 @@ function buildArrivalCurve(
   }
   points.push(new THREE.Vector3(stepOutX, 0, seatWorld.z));
   points.push(seatWorld.clone());
-
-  const deduped: THREE.Vector3[] = [];
-  for (const p of points) {
-    if (deduped.length === 0 || deduped[deduped.length - 1].distanceTo(p) > 0.25) {
-      deduped.push(p);
-    }
-  }
-  return new THREE.CatmullRomCurve3(deduped, false, 'catmullrom', 0.25);
+  return dedupeCurvePoints(points);
 }
 
 export function AgentCharacter({
@@ -120,6 +115,7 @@ export function AgentCharacter({
   selected,
   showBubble,
   lang,
+  restroomOccupiedRef,
   onSelect,
   onDoubleClick,
 }: AgentCharacterProps) {
@@ -136,11 +132,21 @@ export function AgentCharacter({
   const rightShinRef = useRef<THREE.Group>(null);
   const thinkingOrbitRef = useRef<THREE.Group>(null);
 
+  const [breakActivity, setBreakActivity] = useState<'none' | 'coffee' | 'restroom'>('none');
+  const breakActivityRef = useRef<'none' | 'coffee' | 'restroom'>('none');
+
+  const tr = getTranslations(lang);
   const palette = getChannelPalette(agent.channel);
   const statusMeta = getStatusMeta(agent.status, lang);
   const seed =
     agent.id.charCodeAt(0) +
     agent.id.charCodeAt(Math.max(0, agent.id.length - 1)) * 7;
+
+  // Unique slot index per workstation so at most 1 agent uses Coffee & 1 uses Restroom
+  const deskSlotIdx = useMemo(() => {
+    const digits = Number.parseInt(placement.deskLabel.replace(/\D/g, ''), 10);
+    return Number.isFinite(digits) && digits > 0 ? digits - 1 : seed % 12;
+  }, [placement.deskLabel, seed]);
 
   const seatWorld = useMemo(() => {
     const localSeat = new THREE.Vector3(0, 0, 0.68);
@@ -149,7 +155,23 @@ export function AgentCharacter({
   }, [placement]);
 
   const coffeeCurve = useMemo(
-    () => buildDeskToCoffeeCurve(seatWorld, placement),
+    () =>
+      buildDeskCorridorCurve(seatWorld, placement, [
+        new THREE.Vector3(2.2, 0, -3.25),
+        new THREE.Vector3(5.6, 0, -3.35),
+        COFFEE_SPOT.clone(),
+      ]),
+    [seatWorld, placement]
+  );
+
+  const restroomCurve = useMemo(
+    () =>
+      buildDeskCorridorCurve(seatWorld, placement, [
+        new THREE.Vector3(-2.4, 0, -3.25),
+        new THREE.Vector3(-6.8, 0, -3.85),
+        new THREE.Vector3(-7.15, 0, -4.95),
+        RESTROOM_SPOT.clone(),
+      ]),
     [seatWorld, placement]
   );
 
@@ -160,9 +182,11 @@ export function AgentCharacter({
 
   const currentPos = useRef(seatWorld.clone());
   const currentRotY = useRef(placement.rotationY);
-  const standBlend = useRef(0); // 0 = seated, 1 = standing/walking
-  const walkBlend = useRef(0); // 0 = still, 1 = active leg stride
-  const coffeeProgress = useRef(0); // 0 = at desk, 1 = at coffee bar
+  const standBlend = useRef(0);
+  const walkBlend = useRef(0);
+  const coffeeProgress = useRef(0);
+  const restroomProgress = useRef(0);
+  const wasOccupyingRestroom = useRef(false);
   const arrivalProgress = useRef(
     Date.now() / 1000 - agent.started_at < 20 ? 0 : 1
   );
@@ -176,9 +200,18 @@ export function AgentCharacter({
     }
   }, [arrivalCurve]);
 
+  useEffect(() => {
+    return () => {
+      if (wasOccupyingRestroom.current && restroomOccupiedRef) {
+        restroomOccupiedRef.current = false;
+      }
+    };
+  }, [restroomOccupiedRef]);
+
   useFrame(({ clock }, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
-    const t = clock.getElapsedTime() + seed * 0.37;
+    const elapsed = clock.getElapsedTime();
+    const t = elapsed + seed * 0.37;
     const isThinking = agent.status === 'thinking';
     const isToolUse = agent.status === 'tool_use';
     const isWorking = agent.status === 'working';
@@ -186,6 +219,7 @@ export function AgentCharacter({
     let desiredPos = seatWorld;
     let desiredRot = placement.rotationY;
     let atCoffeeBar = false;
+    let atRestroom = false;
     let walkingAlongPath = false;
 
     if (arrivalProgress.current < 1) {
@@ -196,48 +230,100 @@ export function AgentCharacter({
       desiredRot = Math.atan2(-tan.x, -tan.z);
       walkingAlongPath = arrivalProgress.current < 0.96;
     } else {
-      // Coffee break target: 1 idle agent at a time visits coffee bar
       let wantCoffee = false;
+      let wantRestroom = false;
+
       if (agent.status === 'idle' && !selected) {
-        const cyclePeriod = 34;
-        const slot = Math.floor(clock.getElapsedTime() / cyclePeriod) % 6;
-        if (seed % 6 === slot) {
-          const phase = clock.getElapsedTime() % cyclePeriod;
-          if (phase >= 3 && phase < 23) {
-            wantCoffee = true;
-          }
+        const cyclePeriod = 36;
+        const slotCount = 10;
+        const cycleIdx = Math.floor(elapsed / cyclePeriod);
+        const phase = elapsed % cyclePeriod;
+        const coffeeSlot = cycleIdx % slotCount;
+        const wcSlot = (cycleIdx + 5) % slotCount;
+
+        if (deskSlotIdx % slotCount === coffeeSlot && phase >= 3 && phase < 22) {
+          wantCoffee = true;
+        } else if (deskSlotIdx % slotCount === wcSlot && phase >= 5 && phase < 24) {
+          wantRestroom = true;
         }
       }
 
-      const targetCoffee = wantCoffee ? 1 : 0;
-      const rate = wantCoffee ? 0.14 : 0.22; // walk back slightly faster if work starts
+      // Ensure agent finishes returning from one destination before walking to another
+      const allowCoffee = wantCoffee && restroomProgress.current < 0.02;
+      const allowRestroom = wantRestroom && coffeeProgress.current < 0.02;
+
+      const targetCoffee = allowCoffee ? 1 : 0;
+      const cRate = allowCoffee ? 0.14 : 0.24;
       if (Math.abs(coffeeProgress.current - targetCoffee) > 0.002) {
-        if (coffeeProgress.current < targetCoffee) {
-          coffeeProgress.current = Math.min(1, coffeeProgress.current + delta * rate);
-        } else {
-          coffeeProgress.current = Math.max(0, coffeeProgress.current - delta * rate);
-        }
+        coffeeProgress.current =
+          coffeeProgress.current < targetCoffee
+            ? Math.min(1, coffeeProgress.current + delta * cRate)
+            : Math.max(0, coffeeProgress.current - delta * cRate);
       } else {
         coffeeProgress.current = targetCoffee;
       }
 
-      const u = smoothstep(0, 1, coffeeProgress.current);
-      desiredPos = coffeeCurve.getPointAt(u);
+      const targetWc = allowRestroom ? 1 : 0;
+      const wRate = allowRestroom ? 0.15 : 0.25;
+      if (Math.abs(restroomProgress.current - targetWc) > 0.002) {
+        restroomProgress.current =
+          restroomProgress.current < targetWc
+            ? Math.min(1, restroomProgress.current + delta * wRate)
+            : Math.max(0, restroomProgress.current - delta * wRate);
+      } else {
+        restroomProgress.current = targetWc;
+      }
 
-      if (coffeeProgress.current > 0.02 && coffeeProgress.current < 0.98) {
-        const tan = coffeeCurve.getTangentAt(u);
-        const dirSign = targetCoffee > coffeeProgress.current ? 1 : -1;
-        desiredRot = Math.atan2(-tan.x * dirSign, -tan.z * dirSign);
-        walkingAlongPath = true;
-      } else if (coffeeProgress.current >= 0.98) {
-        atCoffeeBar = true;
-        desiredRot = COFFEE_FACING_ROT;
+      if (restroomProgress.current > 0.005) {
+        const u = smoothstep(0, 1, restroomProgress.current);
+        desiredPos = restroomCurve.getPointAt(u);
+        if (restroomProgress.current > 0.02 && restroomProgress.current < 0.98) {
+          const tan = restroomCurve.getTangentAt(u);
+          const dirSign = targetWc > restroomProgress.current ? 1 : -1;
+          desiredRot = Math.atan2(-tan.x * dirSign, -tan.z * dirSign);
+          walkingAlongPath = true;
+        } else if (restroomProgress.current >= 0.98) {
+          atRestroom = true;
+          desiredRot = RESTROOM_FACING_ROT;
+        }
+      } else if (coffeeProgress.current > 0.005) {
+        const u = smoothstep(0, 1, coffeeProgress.current);
+        desiredPos = coffeeCurve.getPointAt(u);
+        if (coffeeProgress.current > 0.02 && coffeeProgress.current < 0.98) {
+          const tan = coffeeCurve.getTangentAt(u);
+          const dirSign = targetCoffee > coffeeProgress.current ? 1 : -1;
+          desiredRot = Math.atan2(-tan.x * dirSign, -tan.z * dirSign);
+          walkingAlongPath = true;
+        } else if (coffeeProgress.current >= 0.98) {
+          atCoffeeBar = true;
+          desiredRot = COFFEE_FACING_ROT;
+        }
       } else {
         desiredRot = placement.rotationY;
       }
     }
 
-    // Smoothly track desired position and compute actual speed for stride blending
+    // Update restroom occupancy indicator ref without triggering React re-renders every frame
+    const nowInWc = restroomProgress.current > 0.85;
+    if (nowInWc !== wasOccupyingRestroom.current) {
+      wasOccupyingRestroom.current = nowInWc;
+      if (restroomOccupiedRef) {
+        restroomOccupiedRef.current = nowInWc;
+      }
+    }
+
+    // Update bubble activity label only when transitioning between desk / coffee / wc
+    const nextActivity: 'none' | 'coffee' | 'restroom' =
+      restroomProgress.current > 0.04
+        ? 'restroom'
+        : coffeeProgress.current > 0.04
+          ? 'coffee'
+          : 'none';
+    if (nextActivity !== breakActivityRef.current) {
+      breakActivityRef.current = nextActivity;
+      setBreakActivity(nextActivity);
+    }
+
     currentPos.current.lerp(desiredPos, Math.min(1, delta * 12));
     const frameSpeed = currentPos.current.distanceTo(lastStepPos.current) / Math.max(delta, 0.001);
     lastStepPos.current.copy(currentPos.current);
@@ -250,8 +336,7 @@ export function AgentCharacter({
       rootRef.current.rotation.y = currentRotY.current;
     }
 
-    // Smoothly blend standing vs seated and walking stride amplitude
-    const targetStand = isMoving || atCoffeeBar ? 1 : 0;
+    const targetStand = isMoving || atCoffeeBar || atRestroom ? 1 : 0;
     const targetWalk = isMoving ? 1 : 0;
     standBlend.current = THREE.MathUtils.lerp(standBlend.current, targetStand, Math.min(1, delta * 7));
     walkBlend.current = THREE.MathUtils.lerp(walkBlend.current, targetWalk, Math.min(1, delta * 8));
@@ -278,7 +363,7 @@ export function AgentCharacter({
       torsoRef.current.position.y = THREE.MathUtils.lerp(seatedY, standingY, sb);
 
       const seatedLean = isToolUse || isWorking ? -0.11 : isThinking ? -0.05 : 0.02;
-      const targetLean = THREE.MathUtils.lerp(seatedLean, wb * -0.05, sb);
+      const targetLean = THREE.MathUtils.lerp(seatedLean, wb * -0.05 + (atRestroom ? -0.08 : 0), sb);
       torsoRef.current.rotation.x = THREE.MathUtils.lerp(
         torsoRef.current.rotation.x,
         targetLean,
@@ -296,6 +381,9 @@ export function AgentCharacter({
       } else if (sb < 0.25 && isThinking) {
         hz = Math.sin(t * 1.1) * 0.12;
         hx = 0.04 + Math.sin(t * 1.8) * 0.04;
+      } else if (atRestroom) {
+        hx = -0.08;
+        hy = Math.sin(t * 1.5) * 0.12;
       }
       const hStep = Math.min(1, delta * 7);
       headRef.current.rotation.y = THREE.MathUtils.lerp(headRef.current.rotation.y, hy, hStep);
@@ -303,7 +391,7 @@ export function AgentCharacter({
       headRef.current.rotation.z = THREE.MathUtils.lerp(headRef.current.rotation.z, hz, hStep);
     }
 
-    // Smoothly blend arm poses (no sudden snaps!)
+    // Smoothly blend arm poses across walking, coffee, restroom sink hand-wash, typing, and thinking
     if (
       leftUpperRef.current &&
       rightUpperRef.current &&
@@ -325,6 +413,14 @@ export function AgentCharacter({
         ruZ = -0.05;
         lfX = 0.3;
         rfX = 0.3;
+      } else if (atRestroom) {
+        // Washing hands at sink faucet
+        luX = 0.52;
+        ruX = 0.52;
+        luZ = -0.14;
+        ruZ = 0.14;
+        lfX = 1.18 + Math.sin(t * 7.5) * 0.15;
+        rfX = 1.18 + Math.cos(t * 7.5) * 0.15;
       } else if (atCoffeeBar) {
         luX = 0.1;
         luZ = 0.05;
@@ -366,6 +462,12 @@ export function AgentCharacter({
   const isThinking = agent.status === 'thinking';
   const isToolUse = agent.status === 'tool_use';
   const isActive = isThinking || isToolUse || agent.status === 'working';
+  const bubbleStatusText =
+    breakActivity === 'coffee'
+      ? tr.actionCoffeeBreak
+      : breakActivity === 'restroom'
+        ? tr.actionRestroomBreak
+        : agent.current_tool || statusMeta.label;
 
   return (
     <group
@@ -530,7 +632,7 @@ export function AgentCharacter({
       )}
 
       {/* Floating 3D Speech / Activity Bubble */}
-      {(showBubble || selected || isActive) && (
+      {(showBubble || selected || isActive || breakActivity !== 'none') && (
         <Html
           position={[0, 1.88, 0]}
           center
@@ -540,7 +642,12 @@ export function AgentCharacter({
           <div
             className="bubble-3d"
             style={{
-              borderColor: selected ? '#38bdf8' : statusMeta.color,
+              borderColor:
+                breakActivity !== 'none'
+                  ? '#10b981'
+                  : selected
+                    ? '#38bdf8'
+                    : statusMeta.color,
             }}
           >
             <div className="bubble-3d-header">
@@ -559,15 +666,28 @@ export function AgentCharacter({
                   fontSize: '9px',
                   padding: '1px 5px',
                   borderRadius: '999px',
-                  background: statusMeta.badgeBg,
-                  color: statusMeta.color,
+                  background:
+                    breakActivity !== 'none'
+                      ? 'rgba(16, 185, 129, 0.18)'
+                      : statusMeta.badgeBg,
+                  color: breakActivity !== 'none' ? '#10b981' : statusMeta.color,
                   flexShrink: 0,
                 }}
               >
-                {agent.current_tool || statusMeta.label}
+                {bubbleStatusText}
               </span>
             </div>
-            <div className="bubble-3d-sub">{agent.current_thought}</div>
+            <div className="bubble-3d-sub">
+              {breakActivity === 'restroom'
+                ? lang === 'vi'
+                  ? 'Rửa tay & thư giãn...'
+                  : 'Quick washroom break...'
+                : breakActivity === 'coffee'
+                  ? lang === 'vi'
+                    ? 'Nạp cà phê năng lượng...'
+                    : 'Grabbing fresh espresso...'
+                  : agent.current_thought}
+            </div>
           </div>
         </Html>
       )}

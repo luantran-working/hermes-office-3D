@@ -29,6 +29,28 @@ export interface Translations {
   settingHideIdle: string;
   settingMaxDesks: string;
   settingSound: string;
+  settingSoundMaster: string;
+  settingMasterVolume: string;
+  settingTypingSound: string;
+  settingDataFlowSound: string;
+  settingAlertSound: string;
+  settingVoiceSound: string;
+  settingAmbientSound: string;
+  tabSettingsGeneral: string;
+  tabSettingsAudio: string;
+  tabSettingsSystem: string;
+  testSoundsLabel: string;
+  btnTestKey: string;
+  btnTestStream: string;
+  btnTestVoice: string;
+  btnTestError: string;
+  settingResetDefaults: string;
+  voiceSampleMsg: string;
+  voiceTaskCompleted: (agent: string, task: string) => string;
+  voiceTaskError: (agent: string, task: string) => string;
+  actionCoffeeBreak: string;
+  actionRestroomBreak: string;
+  restroomSign: string;
   settingFullscreen: string;
   settingScreenshot: string;
   settingRefreshNow: string;
@@ -174,6 +196,28 @@ const EN: Translations = {
   settingHideIdle: 'Hide Idle Desks',
   settingMaxDesks: 'Max Workstations',
   settingSound: 'Sound Alerts',
+  settingSoundMaster: 'Enable All Audio',
+  settingMasterVolume: 'Master Volume',
+  settingTypingSound: 'Mechanical Keystrokes',
+  settingDataFlowSound: 'Data Stream Telemetry',
+  settingAlertSound: 'Completion & Error Alerts',
+  settingVoiceSound: 'Employee Voice (TTS)',
+  settingAmbientSound: 'Gateway Core Ambience',
+  tabSettingsGeneral: 'Display & 3D',
+  tabSettingsAudio: 'Audio & Voice',
+  tabSettingsSystem: 'System',
+  testSoundsLabel: 'Preview Audio Channels',
+  btnTestKey: 'Typing',
+  btnTestStream: 'Stream',
+  btnTestVoice: 'Voice Done',
+  btnTestError: 'Error',
+  settingResetDefaults: 'Reset Defaults',
+  voiceSampleMsg: 'Task code review has been completed successfully.',
+  voiceTaskCompleted: (agent, task) => `${agent}: task ${task} has been completed.`,
+  voiceTaskError: (agent, task) => `Alert from ${agent}: task ${task} encountered an error.`,
+  actionCoffeeBreak: 'Coffee Break',
+  actionRestroomBreak: 'Restroom',
+  restroomSign: 'WC',
   settingFullscreen: 'Fullscreen (F11)',
   settingScreenshot: 'Capture 3D Screenshot',
   settingRefreshNow: 'Refresh Data Now',
@@ -311,6 +355,28 @@ const VI: Translations = {
   settingHideIdle: 'Ẩn bàn đang nghỉ',
   settingMaxDesks: 'Số bàn tối đa',
   settingSound: 'Âm thanh thông báo',
+  settingSoundMaster: 'Bật toàn bộ âm thanh',
+  settingMasterVolume: 'Âm lượng tổng',
+  settingTypingSound: 'Âm gõ phím cơ',
+  settingDataFlowSound: 'Âm thanh đường truyền',
+  settingAlertSound: 'Âm báo hoàn thành & lỗi',
+  settingVoiceSound: 'Giọng nói nhân viên',
+  settingAmbientSound: 'Âm nền Gateway Core',
+  tabSettingsGeneral: 'Hiển thị 3D',
+  tabSettingsAudio: 'Âm thanh',
+  tabSettingsSystem: 'Hệ thống',
+  testSoundsLabel: 'Nghe thử hiệu ứng âm thanh',
+  btnTestKey: 'Gõ phím',
+  btnTestStream: 'Đường truyền',
+  btnTestVoice: 'Giọng nói',
+  btnTestError: 'Báo lỗi',
+  settingResetDefaults: 'Khôi phục mặc định',
+  voiceSampleMsg: 'Công việc kiểm tra hệ thống đã hoàn thành.',
+  voiceTaskCompleted: (agent, task) => `${agent}: công việc ${task} đã hoàn thành.`,
+  voiceTaskError: (agent, task) => `Cảnh báo từ ${agent}: công việc ${task} đang gặp lỗi.`,
+  actionCoffeeBreak: 'Uống cà phê',
+  actionRestroomBreak: 'Đi vệ sinh',
+  restroomSign: 'WC',
   settingFullscreen: 'Toàn màn hình (F11)',
   settingScreenshot: 'Chụp ảnh phòng Lab 3D',
   settingRefreshNow: 'Làm mới dữ liệu ngay',

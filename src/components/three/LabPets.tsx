@@ -16,7 +16,7 @@ function sampleClosedLoop(
   return { pos, angle };
 }
 
-function LabCat() {
+function LabCat({ onPetClick }: { onPetClick?: () => void }) {
   const groupRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
@@ -90,6 +90,7 @@ function LabCat() {
       onClick={(e) => {
         e.stopPropagation();
         setChirping(true);
+        onPetClick?.();
         window.setTimeout(() => setChirping(false), 2000);
       }}
     >
@@ -173,7 +174,7 @@ function LabCat() {
   );
 }
 
-function LabDog() {
+function LabDog({ onPetClick }: { onPetClick?: () => void }) {
   const groupRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
@@ -231,6 +232,7 @@ function LabDog() {
       onClick={(e) => {
         e.stopPropagation();
         setBarking(true);
+        onPetClick?.();
         window.setTimeout(() => setBarking(false), 2000);
       }}
     >
@@ -316,11 +318,15 @@ function LabDog() {
   );
 }
 
-export function LabPets() {
+export function LabPets({
+  onInteractPet,
+}: {
+  onInteractPet?: (pet: 'cat' | 'dog') => void;
+}) {
   return (
     <group>
-      <LabCat />
-      <LabDog />
+      <LabCat onPetClick={() => onInteractPet?.('cat')} />
+      <LabDog onPetClick={() => onInteractPet?.('dog')} />
     </group>
   );
 }

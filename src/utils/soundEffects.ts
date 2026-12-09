@@ -1,42 +1,466 @@
+import { Language } from './i18n';
+
 let audioCtx: AudioContext | null = null;
+let noiseBuffer: AudioBuffer | null = null;
+
+// Continuous ambient core hum nodes
+let ambientGain: GainNode | null = null;
+let ambientOsc1: OscillatorNode | null = null;
+let ambientOsc2: OscillatorNode | null = null;
+let ambientLfo: OscillatorNode | null = null;
+
+// Cooldowns so simultaneous agents do not distort or flood audio
+let lastTypingAt = 0;
+let lastDataFlowAt = 0;
+let lastSpeechAt = 0;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   if (!audioCtx) {
     audioCtx = new Ctx();
   }
   if (audioCtx.state === 'suspended') {
-    void audioCtx.resume();
+    void audioCtx.resume().catch(() => {});
   }
   return audioCtx;
 }
 
-export function playNotificationChime(kind: 'success' | 'error'): void {
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
+    return noiseBuffer;
+  }
+  const len = Math.floor(ctx.sampleRate * 0.25);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  noiseBuffer = buf;
+  return buf;
+}
+
+export function unlockAudioContext(): void {
+  try {
+    getAudioContext();
+  } catch {
+    // Ignore browser autoplay restrictions until next interaction
+  }
+}
+
+export function computeChannelVolume(
+  masterEnabled: boolean,
+  masterVol: number,
+  channelEnabled: boolean,
+  channelVol: number
+): number {
+  if (!masterEnabled || !channelEnabled) return 0;
+  return Math.max(0, Math.min(1, (masterVol / 100) * (channelVol / 100)));
+}
+
+/**
+ * Tactile mechanical keyboard switch sound (tactile transient + low keycap thock).
+ */
+export function playTypingBurst(volume: number, keystrokes = 1): void {
+  if (volume <= 0.005) return;
+  const nowMs = performance.now();
+  if (nowMs - lastTypingAt < 55) return;
+  lastTypingAt = nowMs;
+
+  try {
+    const ctx = getAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const count = Math.max(1, Math.min(4, keystrokes));
+    for (let i = 0; i < count; i++) {
+      const start = ctx.currentTime + i * (0.045 + Math.random() * 0.035);
+      const jitter = 0.88 + Math.random() * 0.26;
+
+      // Short crisp switch click from filtered noise
+      const noise = ctx.createBufferSource();
+      noise.buffer = getNoiseBuffer(ctx);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2400 * jitter, start);
+      filter.Q.setValueAtTime(2.6, start);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, start);
+      nGain.gain.linearRampToValueAtTime(0.065 * volume, start + 0.003);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.032);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(start);
+      noise.stop(start + 0.038);
+
+      // Subtle low PBT keycap bottom-out thock
+      const thock = ctx.createOscillator();
+      const tGain = ctx.createGain();
+      thock.type = 'triangle';
+      thock.frequency.setValueAtTime(215 * jitter, start);
+      thock.frequency.exponentialRampToValueAtTime(88, start + 0.028);
+
+      tGain.gain.setValueAtTime(0.0001, start);
+      tGain.gain.linearRampToValueAtTime(0.045 * volume, start + 0.002);
+      tGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.034);
+
+      thock.connect(tGain);
+      tGain.connect(ctx.destination);
+      thock.start(start);
+      thock.stop(start + 0.04);
+    }
+  } catch {
+    // Ignore audio context issues
+  }
+}
+
+/**
+ * Futuristic data transmission packet chirp for Gateway Core -> Agent telemetry beams.
+ */
+export function playDataTransmission(volume: number): void {
+  if (volume <= 0.005) return;
+  const nowMs = performance.now();
+  if (nowMs - lastDataFlowAt < 650) return;
+  lastDataFlowAt = nowMs;
+
+  try {
+    const ctx = getAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const baseFreq = 920 + Math.random() * 280;
+    const notes = [baseFreq, baseFreq * 1.33, baseFreq * 1.66];
+
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.042;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.08, t0 + 0.045);
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.032 * volume, t0 + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.075);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export function playNotificationChime(
+  kind: 'success' | 'error' | 'start' | 'tool',
+  volume = 0.7
+): void {
+  if (volume <= 0.005) return;
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const notes = kind === 'success' ? [587.33, 880] : [330, 246.94];
+    if (kind === 'success') {
+      const notes = [587.33, 739.99, 880, 1174.66];
+      notes.forEach((freq, idx) => {
+        const t0 = now + idx * 0.075;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
 
-    notes.forEach((freq, idx) => {
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.075 * volume, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.36);
+      });
+    } else if (kind === 'error') {
+      const pulses = [
+        { freq: 392, delay: 0 },
+        { freq: 277.18, delay: 0.14 },
+        { freq: 246.94, delay: 0.28 },
+      ];
+      pulses.forEach(({ freq, delay }) => {
+        const t0 = now + delay;
+        const osc = ctx.createOscillator();
+        const oscSub = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, t0);
+        oscSub.type = 'triangle';
+        oscSub.frequency.setValueAtTime(freq * 0.5, t0);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1400, t0);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.08 * volume, t0 + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+
+        osc.connect(filter);
+        oscSub.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        oscSub.start(t0);
+        osc.stop(t0 + 0.24);
+        oscSub.stop(t0 + 0.24);
+      });
+    } else if (kind === 'start') {
+      const notes = [440, 659.25, 880];
+      notes.forEach((freq, idx) => {
+        const t0 = now + idx * 0.055;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.055 * volume, t0 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.2);
+      });
+    } else {
+      // 'tool' subtle confirm pip
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = kind === 'success' ? 'sine' : 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-
-      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
-      gain.gain.exponentialRampToValueAtTime(0.06, now + idx * 0.11 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.28);
-
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1046.5, now);
+      osc.frequency.exponentialRampToValueAtTime(1318.5, now + 0.06);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.038 * volume, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + idx * 0.11);
-      osc.stop(now + idx * 0.11 + 0.3);
-    });
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
   } catch {
     // Ignore audio context restrictions
+  }
+}
+
+export function playInteractionSfx(
+  kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core',
+  volume = 0.65
+): void {
+  if (volume <= 0.005) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (kind === 'click') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(760, now);
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.045);
+      gain.gain.setValueAtTime(0.04 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
+    } else if (kind === 'cat') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.linearRampToValueAtTime(790, now + 0.11);
+      osc.frequency.exponentialRampToValueAtTime(490, now + 0.34);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.085 * volume, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    } else if (kind === 'dog') {
+      [0, 0.15].forEach((offset) => {
+        const t0 = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(240, t0);
+        osc.frequency.exponentialRampToValueAtTime(125, t0 + 0.09);
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(850, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.075 * volume, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+        osc.connect(filt);
+        filt.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.12);
+      });
+    } else if (kind === 'coffee') {
+      const noise = ctx.createBufferSource();
+      noise.buffer = getNoiseBuffer(ctx);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(3200, now);
+      filt.Q.setValueAtTime(1.5, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.055 * volume, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+      noise.connect(filt);
+      filt.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.26);
+    } else if (kind === 'restroom') {
+      const noise = ctx.createBufferSource();
+      noise.buffer = getNoiseBuffer(ctx);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(1100, now);
+      filt.frequency.exponentialRampToValueAtTime(420, now + 0.25);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.05 * volume, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+      noise.connect(filt);
+      filt.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.26);
+    } else if (kind === 'core') {
+      [220, 329.63, 440, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.04 * volume, now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.58);
+      });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Smooth low-volume Gateway Core sci-fi ambient reactor hum.
+ */
+export function updateAmbientHum(enabled: boolean, volume: number): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    if (!enabled || volume <= 0.005) {
+      if (ambientGain) {
+        ambientGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2);
+      }
+      return;
+    }
+
+    if (!ambientGain) {
+      ambientGain = ctx.createGain();
+      ambientGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(240, ctx.currentTime);
+
+      ambientOsc1 = ctx.createOscillator();
+      ambientOsc1.type = 'sine';
+      ambientOsc1.frequency.setValueAtTime(65.41, ctx.currentTime); // C2
+
+      ambientOsc2 = ctx.createOscillator();
+      ambientOsc2.type = 'triangle';
+      ambientOsc2.frequency.setValueAtTime(98.0, ctx.currentTime); // G2 subtle fifth
+
+      ambientLfo = ctx.createOscillator();
+      ambientLfo.type = 'sine';
+      ambientLfo.frequency.setValueAtTime(0.28, ctx.currentTime);
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.setValueAtTime(28, ctx.currentTime);
+      ambientLfo.connect(lfoDepth);
+      lfoDepth.connect(filter.frequency);
+
+      ambientOsc1.connect(filter);
+      ambientOsc2.connect(filter);
+      filter.connect(ambientGain);
+      ambientGain.connect(ctx.destination);
+
+      ambientOsc1.start();
+      ambientOsc2.start();
+      ambientLfo.start();
+    }
+
+    const targetGain = Math.min(0.045, 0.038 * volume);
+    ambientGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.25);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Synthesized employee voice announcement via Web Speech API (`speechSynthesis`).
+ */
+export function speakAgentAnnouncement(
+  message: string,
+  lang: Language,
+  volume: number,
+  agentSeed = 0,
+  force = false
+): void {
+  if (volume <= 0.01 || !message.trim()) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+  const nowMs = performance.now();
+  if (!force && nowMs - lastSpeechAt < 2200) return;
+  lastSpeechAt = nowMs;
+
+  try {
+    const synth = window.speechSynthesis;
+    if (force || synth.pending) {
+      synth.cancel();
+    }
+
+    const utter = new SpeechSynthesisUtterance(message);
+    const targetPrefix = lang === 'vi' ? 'vi' : 'en';
+    const voices = synth.getVoices();
+    const matched =
+      voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix)) ||
+      voices.find((v) => v.default);
+    if (matched) {
+      utter.voice = matched;
+    }
+    utter.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
+    utter.volume = Math.max(0, Math.min(1, volume));
+    utter.rate = lang === 'vi' ? 1.04 : 1.02;
+    // Slight deterministic voice pitch variation per employee
+    const pitchOffset = ((Math.abs(agentSeed) % 7) - 3) * 0.045;
+    utter.pitch = Math.max(0.85, Math.min(1.22, 1.02 + pitchOffset));
+
+    synth.speak(utter);
+  } catch {
+    // Ignore platforms without speech synthesis support
   }
 }
