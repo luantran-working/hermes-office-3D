@@ -18,6 +18,7 @@ interface AgentCharacterProps {
   showBubble: boolean;
   lang: Language;
   restroomOccupiedRef?: MutableRefObject<boolean>;
+  livePositionsRef?: MutableRefObject<Map<string, THREE.Vector3>>;
   onBreakEvent?: (kind: 'coffee' | 'restroom', agent: AgentNode) => void;
   onSelect: (id: string) => void;
   onDoubleClick?: (id: string) => void;
@@ -117,6 +118,7 @@ export function AgentCharacter({
   showBubble,
   lang,
   restroomOccupiedRef,
+  livePositionsRef,
   onBreakEvent,
   onSelect,
   onDoubleClick,
@@ -207,8 +209,9 @@ export function AgentCharacter({
       if (wasOccupyingRestroom.current && restroomOccupiedRef) {
         restroomOccupiedRef.current = false;
       }
+      livePositionsRef?.current.delete(agent.id);
     };
-  }, [restroomOccupiedRef]);
+  }, [restroomOccupiedRef, livePositionsRef, agent.id]);
 
   useFrame(({ clock }, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
@@ -339,6 +342,14 @@ export function AgentCharacter({
     if (rootRef.current) {
       rootRef.current.position.copy(currentPos.current);
       rootRef.current.rotation.y = currentRotY.current;
+    }
+    if (livePositionsRef) {
+      let vec = livePositionsRef.current.get(agent.id);
+      if (!vec) {
+        vec = new THREE.Vector3();
+        livePositionsRef.current.set(agent.id, vec);
+      }
+      vec.copy(currentPos.current);
     }
 
     const targetStand = isMoving || atCoffeeBar || atRestroom ? 1 : 0;
@@ -598,6 +609,37 @@ export function AgentCharacter({
               <meshStandardMaterial color={palette.trim} metalness={0.5} roughness={0.35} />
             </mesh>
           ))}
+
+          {/* Holo-AR Visor Shield when Thinking */}
+          {isThinking && (
+            <RoundedBox args={[0.29, 0.1, 0.04]} radius={0.02} position={[0, 0.02, -0.175]}>
+              <meshStandardMaterial
+                color="#38bdf8"
+                emissive="#0ea5e9"
+                emissiveIntensity={1.2}
+                transparent
+                opacity={0.48}
+              />
+            </RoundedBox>
+          )}
+
+          {/* Error Hardhat / Warning Strobe Beacon atop Head */}
+          {agent.has_error && (
+            <mesh position={[0, 0.19, 0]}>
+              <coneGeometry args={[0.075, 0.13, 12]} />
+              <meshStandardMaterial
+                color="#ef4444"
+                emissive="#dc2626"
+                emissiveIntensity={1.6}
+              />
+            </mesh>
+          )}
+
+          {/* Headset Mic Boom for Engineer/Coder Roles */}
+          <mesh position={[-0.145, -0.06, -0.09]} rotation={[0.45, 0.2, 0]}>
+            <cylinderGeometry args={[0.006, 0.006, 0.15, 6]} />
+            <meshStandardMaterial color="#334155" metalness={0.8} />
+          </mesh>
 
           <mesh position={[0.1, 0.2, 0.04]}>
             <cylinderGeometry args={[0.012, 0.015, 0.12, 8]} />

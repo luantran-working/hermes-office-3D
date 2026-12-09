@@ -1489,8 +1489,38 @@ fn resolve_hermes_exe(home: &Path) -> PathBuf {
     PathBuf::from("hermes")
 }
 
-pub fn spawn_session_chat(
-    app: AppHandle,
+pub type SharedChatEvents = Arc<Mutex<HashMap<String, Vec<ChatStreamEvent>>>>;
+
+fn push_chat_event(
+    app: Option<&AppHandle>,
+    events_store: Option<&SharedChatEvents>,
+    ev: ChatStreamEvent,
+) {
+    if let Some(store) = events_store {
+        if let Ok(mut map) = store.lock() {
+            let entry = map.entry(ev.run_id.clone()).or_default();
+            if entry.len() > 800 {
+                entry.drain(0..200);
+            }
+            entry.push(ev.clone());
+            // Cap total stored runs so long-running desktop bridge never leaks memory
+            if map.len() > 32 {
+                if let Some(oldest_key) = map.keys().min().cloned() {
+                    if oldest_key != ev.run_id {
+                        map.remove(&oldest_key);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(app_handle) = app {
+        let _ = app_handle.emit("hermes-chat-event", &ev);
+    }
+}
+
+pub fn spawn_session_chat_with_store(
+    app: Option<AppHandle>,
+    events_store: Option<SharedChatEvents>,
     active_pids: Arc<Mutex<HashMap<String, u32>>>,
     session_id: Option<String>,
     prompt: String,
@@ -1615,9 +1645,10 @@ pub fn spawn_session_chat(
                     }
                     match ev_type {
                         "system" => {
-                            let _ = app_clone.emit(
-                                "hermes-chat-event",
-                                &ChatStreamEvent {
+                            push_chat_event(
+                                app_clone.as_ref(),
+                                events_store.as_ref(),
+                                ChatStreamEvent {
                                     run_id: run_id_clone.clone(),
                                     session_id: resolved_sid.clone(),
                                     event_type: "init".to_string(),
@@ -1631,9 +1662,10 @@ pub fn spawn_session_chat(
                         "text" => {
                             let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
                             if !text.is_empty() {
-                                let _ = app_clone.emit(
-                                    "hermes-chat-event",
-                                    &ChatStreamEvent {
+                                push_chat_event(
+                                    app_clone.as_ref(),
+                                    events_store.as_ref(),
+                                    ChatStreamEvent {
                                         run_id: run_id_clone.clone(),
                                         session_id: resolved_sid.clone(),
                                         event_type: "text".to_string(),
@@ -1651,9 +1683,10 @@ pub fn spawn_session_chat(
                                 .get("input")
                                 .map(|i| truncate_str(&i.to_string(), 160))
                                 .unwrap_or_default();
-                            let _ = app_clone.emit(
-                                "hermes-chat-event",
-                                &ChatStreamEvent {
+                            push_chat_event(
+                                app_clone.as_ref(),
+                                events_store.as_ref(),
+                                ChatStreamEvent {
                                     run_id: run_id_clone.clone(),
                                     session_id: resolved_sid.clone(),
                                     event_type: "tool_use".to_string(),
@@ -1672,9 +1705,10 @@ pub fn spawn_session_chat(
                                 .map(|s| truncate_str(s, 300))
                                 .unwrap_or_default();
                             let is_err = v.get("is_error").and_then(|x| x.as_bool()).unwrap_or(false);
-                            let _ = app_clone.emit(
-                                "hermes-chat-event",
-                                &ChatStreamEvent {
+                            push_chat_event(
+                                app_clone.as_ref(),
+                                events_store.as_ref(),
+                                ChatStreamEvent {
                                     run_id: run_id_clone.clone(),
                                     session_id: resolved_sid.clone(),
                                     event_type: "tool_result".to_string(),
@@ -1690,9 +1724,10 @@ pub fn spawn_session_chat(
                             let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
                             let err = v.get("error").and_then(|x| x.as_str()).unwrap_or("").to_string();
                             let exit_code = v.get("exit_code").and_then(|x| x.as_i64()).map(|n| n as i32);
-                            let _ = app_clone.emit(
-                                "hermes-chat-event",
-                                &ChatStreamEvent {
+                            push_chat_event(
+                                app_clone.as_ref(),
+                                events_store.as_ref(),
+                                ChatStreamEvent {
                                     run_id: run_id_clone.clone(),
                                     session_id: resolved_sid.clone(),
                                     event_type: "result".to_string(),
@@ -1723,9 +1758,10 @@ pub fn spawn_session_chat(
                 .lock()
                 .map(|b| b.trim().to_string())
                 .unwrap_or_default();
-            let _ = app_clone.emit(
-                "hermes-chat-event",
-                &ChatStreamEvent {
+            push_chat_event(
+                app_clone.as_ref(),
+                events_store.as_ref(),
+                ChatStreamEvent {
                     run_id: run_id_clone,
                     session_id: resolved_sid,
                     event_type: if code.unwrap_or(0) != 0 && !err_text.is_empty() {
@@ -1743,6 +1779,27 @@ pub fn spawn_session_chat(
     });
 
     Ok(run_id)
+}
+
+pub fn spawn_session_chat(
+    app: AppHandle,
+    active_pids: Arc<Mutex<HashMap<String, u32>>>,
+    session_id: Option<String>,
+    prompt: String,
+    attachment_paths: Vec<String>,
+    model: Option<String>,
+    cwd: Option<String>,
+) -> Result<String, String> {
+    spawn_session_chat_with_store(
+        Some(app),
+        None,
+        active_pids,
+        session_id,
+        prompt,
+        attachment_paths,
+        model,
+        cwd,
+    )
 }
 
 pub fn cancel_chat_run(
@@ -1805,6 +1862,102 @@ pub fn create_kanban_task_entry(
     .map_err(|e| format!("Failed to insert kanban task: {}", e))?;
 
     Ok(task_id)
+}
+
+pub fn update_kanban_task_status_entry(task_id: &str, status: &str) -> Result<(), String> {
+    let clean_status = status.trim();
+    if !matches!(clean_status, "todo" | "in_progress" | "done" | "blocked") {
+        return Err(format!("Unsupported kanban status: {}", clean_status));
+    }
+    let home = resolve_hermes_home();
+    let kpath = home.join("kanban.db");
+    if !kpath.exists() {
+        return Err("kanban.db not found in Hermes home".to_string());
+    }
+    let conn = Connection::open(&kpath)
+        .map_err(|e| format!("Failed to open kanban.db: {}", e))?;
+    let _ = conn.execute_batch("PRAGMA busy_timeout = 500;");
+    let now_secs = now_unix_secs() as i64;
+
+    if clean_status == "done" {
+        conn.execute(
+            "UPDATE tasks SET status = 'done', completed_at = COALESCE(completed_at, ?2) WHERE id = ?1",
+            rusqlite::params![task_id.trim(), now_secs],
+        )
+        .map_err(|e| format!("Failed to update kanban task: {}", e))?;
+    } else if clean_status == "in_progress" {
+        conn.execute(
+            "UPDATE tasks SET status = 'in_progress', started_at = COALESCE(started_at, ?2) WHERE id = ?1",
+            rusqlite::params![task_id.trim(), now_secs],
+        )
+        .map_err(|e| format!("Failed to update kanban task: {}", e))?;
+    } else {
+        conn.execute(
+            "UPDATE tasks SET status = ?2 WHERE id = ?1",
+            rusqlite::params![task_id.trim(), clean_status],
+        )
+        .map_err(|e| format!("Failed to update kanban task: {}", e))?;
+    }
+    Ok(())
+}
+
+pub fn delete_kanban_task_entry(task_id: &str) -> Result<(), String> {
+    let home = resolve_hermes_home();
+    let kpath = home.join("kanban.db");
+    if !kpath.exists() {
+        return Err("kanban.db not found in Hermes home".to_string());
+    }
+    let conn = Connection::open(&kpath)
+        .map_err(|e| format!("Failed to open kanban.db: {}", e))?;
+    let _ = conn.execute_batch("PRAGMA busy_timeout = 500;");
+    conn.execute("DELETE FROM tasks WHERE id = ?1", rusqlite::params![task_id.trim()])
+        .map_err(|e| format!("Failed to delete kanban task: {}", e))?;
+    Ok(())
+}
+
+pub fn trigger_cron_job_entry(job_id: &str) -> Result<String, String> {
+    let clean_id = job_id.trim();
+    if clean_id.is_empty() {
+        return Err("Cron job id cannot be empty".to_string());
+    }
+    let home = resolve_hermes_home();
+    let exe = resolve_hermes_exe(&home);
+    let mut cmd = Command::new(&exe);
+    cmd.args(["cron", "run", clean_id]);
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    cmd.spawn()
+        .map_err(|e| format!("Failed to trigger cron job ({}): {}", exe.display(), e))?;
+    Ok(format!("Triggered cron job {}", clean_id))
+}
+
+pub fn toggle_cron_job_entry(job_id: &str, enabled: bool) -> Result<(), String> {
+    let clean_id = job_id.trim();
+    let home = resolve_hermes_home();
+    let path = home.join("cron").join("jobs.json");
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read cron/jobs.json: {}", e))?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid cron/jobs.json: {}", e))?;
+    let mut found = false;
+    if let Some(arr) = v.get_mut("jobs").and_then(|j| j.as_array_mut()) {
+        for item in arr.iter_mut() {
+            if item.get("id").and_then(|x| x.as_str()) == Some(clean_id) {
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("enabled".to_string(), serde_json::Value::Bool(enabled));
+                    found = true;
+                }
+            }
+        }
+    }
+    if !found {
+        return Err(format!("Cron job {} not found", clean_id));
+    }
+    let updated = serde_json::to_string_pretty(&v)
+        .map_err(|e| format!("Failed to serialize cron/jobs.json: {}", e))?;
+    fs::write(&path, updated).map_err(|e| format!("Failed to write cron/jobs.json: {}", e))?;
+    Ok(())
 }
 
 pub fn save_lab_screenshot_png(bytes: &[u8]) -> Result<String, String> {

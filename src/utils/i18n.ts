@@ -36,6 +36,26 @@ export interface Translations {
   settingAlertSound: string;
   settingVoiceSound: string;
   settingAmbientSound: string;
+  settingFollowCam: string;
+  settingGraphicsQuality: string;
+  qualityAuto: string;
+  qualityHigh: string;
+  qualityBalanced: string;
+  qualityLite: string;
+  settingNotifications: string;
+  settingVoiceMode: string;
+  voiceModeAll: string;
+  voiceModeImportant: string;
+  settingVoiceActor: string;
+  voiceActorAuto: string;
+  settingVoiceRate: string;
+  estimatedCostLabel: string;
+  liveThroughputLabel: string;
+  cmdPalettePlaceholder: string;
+  cmdNoResults: string;
+  mobileTabRoster: string;
+  mobileTabInspector: string;
+  cronRunNow: string;
   tabSettingsGeneral: string;
   tabSettingsAudio: string;
   tabSettingsSystem: string;
@@ -203,6 +223,26 @@ const EN: Translations = {
   settingAlertSound: 'Completion & Error Alerts',
   settingVoiceSound: 'Employee Voice (TTS)',
   settingAmbientSound: 'Gateway Core Ambience',
+  settingFollowCam: 'Follow-Cam on Focus',
+  settingGraphicsQuality: '3D Quality',
+  qualityAuto: 'Auto',
+  qualityHigh: 'High',
+  qualityBalanced: 'Mid',
+  qualityLite: 'Eco',
+  settingNotifications: 'OS Desktop Notifications',
+  settingVoiceMode: 'Voice Verbosity',
+  voiceModeAll: 'All Events',
+  voiceModeImportant: 'Important Only',
+  settingVoiceActor: 'English Voice',
+  voiceActorAuto: 'Auto (Rotating)',
+  settingVoiceRate: 'Speech Speed',
+  estimatedCostLabel: 'Est. API Spend',
+  liveThroughputLabel: 'LIVE THROUGHPUT (TOK/S)',
+  cmdPalettePlaceholder: 'Jump to agent, view, command... (Ctrl+K)',
+  cmdNoResults: 'No matching agents or commands.',
+  mobileTabRoster: 'Roster',
+  mobileTabInspector: 'Details & Chat',
+  cronRunNow: 'Run Now',
   tabSettingsGeneral: 'Display & 3D',
   tabSettingsAudio: 'Audio & Voice',
   tabSettingsSystem: 'System',
@@ -361,7 +401,27 @@ const VI: Translations = {
   settingDataFlowSound: 'Âm thanh đường truyền',
   settingAlertSound: 'Âm báo hoàn thành & lỗi',
   settingVoiceSound: 'Giọng nói nhân viên (EN)',
-  settingAmbientSound: 'Âm nền Gateway Core',
+  settingAmbientSound: 'Âm nền Ngày / Đêm',
+  settingFollowCam: 'Camera đi theo nhân viên',
+  settingGraphicsQuality: 'Chất lượng đồ họa 3D',
+  qualityAuto: 'Tự động',
+  qualityHigh: 'Cao',
+  qualityBalanced: 'Vừa',
+  qualityLite: 'Tiết kiệm pin',
+  settingNotifications: 'Thông báo hệ điều hành',
+  settingVoiceMode: 'Mức độ giọng nói',
+  voiceModeAll: 'Tất cả',
+  voiceModeImportant: 'Chỉ việc chính',
+  settingVoiceActor: 'Giọng đọc tiếng Anh',
+  voiceActorAuto: 'Tự động (Đa giọng)',
+  settingVoiceRate: 'Tốc độ đọc',
+  estimatedCostLabel: 'Chi phí API tạm tính',
+  liveThroughputLabel: 'TỐC ĐỘ LIVE (TOK/S)',
+  cmdPalettePlaceholder: 'Tìm nhanh nhân viên, góc camera, lệnh... (Ctrl+K)',
+  cmdNoResults: 'Không tìm thấy kết quả phù hợp.',
+  mobileTabRoster: 'Nhân viên',
+  mobileTabInspector: 'Chi tiết & Chat',
+  cronRunNow: 'Chạy ngay',
   tabSettingsGeneral: 'Hiển thị 3D',
   tabSettingsAudio: 'Âm thanh',
   tabSettingsSystem: 'Hệ thống',

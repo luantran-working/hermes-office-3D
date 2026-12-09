@@ -4,9 +4,30 @@ import { advanceDemoSnapshot, buildDemoSnapshot } from './demoSnapshot';
 export type DataMode = 'tauri' | 'bridge' | 'demo';
 
 const BRIDGE_KEY = 'hermes-labs:bridge-url';
+const BRIDGE_TOKEN_KEY = 'hermes-labs:bridge-token';
 const DEFAULT_PROBE_TIMEOUT_MS = 2500;
 const DEMO_TICK_MS = 1500;
 const BRIDGE_POLL_MS = 1500;
+
+export function resolveBridgeToken(): string {
+  try {
+    const fromQuery = new URLSearchParams(window.location.search).get('token');
+    if (fromQuery !== null) return fromQuery.trim();
+    return (window.localStorage.getItem(BRIDGE_TOKEN_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function persistBridgeToken(raw: string): void {
+  try {
+    const trimmed = raw.trim();
+    if (trimmed) window.localStorage.setItem(BRIDGE_TOKEN_KEY, trimmed);
+    else window.localStorage.removeItem(BRIDGE_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function isTauriEnv(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;

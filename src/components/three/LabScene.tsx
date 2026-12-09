@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -40,28 +40,37 @@ interface LabSceneProps {
   showAllBubbles: boolean;
   showDrone: boolean;
   showPets: boolean;
+  followCam?: boolean;
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
-  quality?: 'high' | 'lite';
+  quality?: 'high' | 'balanced' | 'lite';
 }
 
 function CameraRig({
   preset,
   selectedPlacement,
+  selectedAgentId,
+  followCam,
+  livePositionsRef,
   autoRotate,
 }: {
   preset: CameraPreset;
   selectedPlacement: DeskPlacement | null;
+  selectedAgentId: string | null;
+  followCam: boolean;
+  livePositionsRef: MutableRefObject<Map<string, THREE.Vector3>>;
   autoRotate: boolean;
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const desiredPos = useRef(new THREE.Vector3(0, 9.6, 12.6));
   const desiredTarget = useRef(new THREE.Vector3(0, 0.8, 0.4));
+  const lastTrackedAgentPos = useRef<THREE.Vector3 | null>(null);
   const transitioning = useRef(false);
 
   useEffect(() => {
+    lastTrackedAgentPos.current = null;
     if (preset === 'overview') {
       desiredPos.current.set(0, 9.6, 12.6);
       desiredTarget.current.set(0, 0.8, 0.4);
@@ -78,15 +87,50 @@ function CameraRig({
       desiredPos.current.set(4.6, 2.4, -2.5);
       desiredTarget.current.set(CRON_STATION_POS[0], 1.6, CRON_STATION_POS[2]);
     } else if (preset === 'focus' && selectedPlacement) {
-      const [x, , z] = selectedPlacement.position;
-      desiredPos.current.set(x * 0.85, 3.3, z + 3.4);
-      desiredTarget.current.set(x, 1.0, z + 0.1);
+      const livePos =
+        followCam && selectedAgentId ? livePositionsRef.current.get(selectedAgentId) : undefined;
+      const fx = livePos ? livePos.x : selectedPlacement.position[0];
+      const fz = livePos ? livePos.z : selectedPlacement.position[2];
+      desiredPos.current.set(fx * 0.85, 3.3, fz + 3.4);
+      desiredTarget.current.set(fx, 1.0, fz + 0.1);
+      if (livePos) {
+        lastTrackedAgentPos.current = livePos.clone();
+      }
     }
     transitioning.current = true;
-  }, [preset, selectedPlacement]);
+  }, [preset, selectedPlacement, selectedAgentId, followCam, livePositionsRef]);
 
   useFrame((_, delta) => {
-    if (!transitioning.current || !controlsRef.current) return;
+    if (!controlsRef.current) return;
+
+    // Follow-Cam: smoothly track moving agent (e.g. walking to coffee bar / WC) without locking user orbit
+    if (
+      preset === 'focus' &&
+      followCam &&
+      selectedAgentId &&
+      !transitioning.current
+    ) {
+      const livePos = livePositionsRef.current.get(selectedAgentId);
+      if (livePos) {
+        if (!lastTrackedAgentPos.current) {
+          lastTrackedAgentPos.current = livePos.clone();
+        }
+        const dx = livePos.x - lastTrackedAgentPos.current.x;
+        const dz = livePos.z - lastTrackedAgentPos.current.z;
+        if (Math.abs(dx) + Math.abs(dz) > 0.002) {
+          const shift = Math.min(1, delta * 5.5);
+          controlsRef.current.target.x += dx * shift;
+          controlsRef.current.target.z += dz * shift;
+          camera.position.x += dx * shift;
+          camera.position.z += dz * shift;
+          lastTrackedAgentPos.current.x += dx * shift;
+          lastTrackedAgentPos.current.z += dz * shift;
+          controlsRef.current.update();
+        }
+      }
+    }
+
+    if (!transitioning.current) return;
     const step = Math.min(1, delta * 4.5);
     camera.position.lerp(desiredPos.current, step);
     controlsRef.current.target.lerp(desiredTarget.current, step);
@@ -135,13 +179,16 @@ export function LabScene({
   showAllBubbles,
   showDrone,
   showPets,
+  followCam = true,
   autoRotate,
   hideIdle,
   cameraPreset,
   quality = 'high',
 }: LabSceneProps) {
   const restroomOccupiedRef = useRef(false);
+  const livePositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
   const lite = quality === 'lite';
+  const balanced = quality === 'balanced';
   const visibleAgents = useMemo(() => {
     return snapshot.agents.filter((a) => {
       if (projectFilter && a.project_name !== projectFilter) return false;
@@ -176,7 +223,7 @@ export function LabScene({
   return (
     <Canvas
       shadows={!lite}
-      dpr={lite ? 1 : [1, 2]}
+      dpr={lite ? 1 : balanced ? [1, 1.5] : [1, 2]}
       gl={{ preserveDrawingBuffer: true, antialias: !lite }}
       camera={{ position: [0, 9.6, 12.6], fov: 44 }}
       onCreated={({ gl }) => {
@@ -203,8 +250,8 @@ export function LabScene({
         intensity={isDark ? 0.95 : 1.95}
         color={isDark ? '#93c5fd' : '#fffbeb'}
         castShadow
-        shadow-mapSize-width={lite ? 1024 : 2048}
-        shadow-mapSize-height={lite ? 1024 : 2048}
+        shadow-mapSize-width={lite || balanced ? 1024 : 2048}
+        shadow-mapSize-height={lite || balanced ? 1024 : 2048}
         shadow-camera-near={1}
         shadow-camera-far={55}
         shadow-camera-left={-20}
@@ -236,6 +283,9 @@ export function LabScene({
       <CameraRig
         preset={cameraPreset}
         selectedPlacement={selectedPlacement}
+        selectedAgentId={selectedAgentId}
+        followCam={followCam}
+        livePositionsRef={livePositionsRef}
         autoRotate={autoRotate}
       />
 
@@ -284,6 +334,7 @@ export function LabScene({
               showBubble={showAllBubbles}
               lang={lang}
               restroomOccupiedRef={restroomOccupiedRef}
+              livePositionsRef={livePositionsRef}
               onBreakEvent={onAgentBreak}
               onSelect={(id) => onSelectAgent(id)}
               onDoubleClick={(id) => onInspectTerminal(id)}
@@ -292,9 +343,16 @@ export function LabScene({
         );
       })}
 
-      <DataFlowBeams flows={snapshot.flows} placements={placements} />
+      <DataFlowBeams
+        flows={snapshot.flows}
+        placements={placements}
+        hasActiveCron={snapshot.cron_jobs.some((j) => j.enabled)}
+        hasActiveKanban={snapshot.kanban_tasks.some(
+          (k) => k.status === 'in_progress' || k.status === 'running'
+        )}
+      />
 
-      {showPets && <LabPets onInteractPet={(pet) => onInteractSfx?.(pet)} />}
+      {showPets && <LabPets theme={theme} onInteractPet={(pet) => onInteractSfx?.(pet)} />}
     </Canvas>
   );
 }

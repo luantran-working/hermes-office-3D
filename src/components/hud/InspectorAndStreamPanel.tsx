@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity,
   AlertTriangle,
   Bot,
   CalendarClock,
+  Check,
   Cpu,
+  DollarSign,
   FolderOpen,
   Layers,
   MessageCircle,
+  Pause,
+  Play,
   Square,
   Terminal,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -22,6 +27,15 @@ import {
   ProcessInfo,
   SystemStats,
 } from '../../types/hermes';
+import {
+  apiDeleteKanbanTask,
+  apiKillProcess,
+  apiReadProcessLog,
+  apiToggleCronJob,
+  apiTriggerCronJob,
+  apiUpdateKanbanStatus,
+} from '../../utils/hermesApi';
+import type { DataMode } from '../../utils/snapshotSource';
 import { getTranslations, Language } from '../../utils/i18n';
 import {
   formatCompactTokens,
@@ -30,6 +44,19 @@ import {
 } from '../../utils/labLayout';
 import { useLiveTokenCounter } from '../../hooks/useLiveTokenCounter';
 import { ChatLaunchRequest, SessionChatPanel } from './SessionChatPanel';
+
+function estimateUsdPerMillion(model: string): number {
+  const m = model.toLowerCase();
+  if (m.includes('opus')) return 15.0;
+  if (m.includes('sonnet') || m.includes('claude')) return 3.6;
+  if (m.includes('gpt-5') || m.includes('o3') || m.includes('o1')) return 4.5;
+  if (m.includes('gpt-4o') || m.includes('gpt-4')) return 2.8;
+  if (m.includes('gemini') && m.includes('pro')) return 1.5;
+  if (m.includes('gemini') && m.includes('flash')) return 0.15;
+  if (m.includes('deepseek')) return 0.28;
+  if (m.includes('qwen') || m.includes('llama') || m.includes('mistral')) return 0.22;
+  return 1.0;
+}
 
 interface InspectorAndStreamPanelProps {
   selectedAgent: AgentNode | null;
@@ -41,6 +68,8 @@ interface InspectorAndStreamPanelProps {
   cronJobs: CronJobInfo[];
   stats: SystemStats;
   lang: Language;
+  dataMode?: DataMode;
+  tokensPerSec?: number;
   requestedTab?: 'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs' | null;
   launchRequest?: ChatLaunchRequest | null;
   onConsumeRequestedTab?: () => void;
@@ -62,6 +91,8 @@ export function InspectorAndStreamPanel({
   cronJobs,
   stats,
   lang,
+  dataMode = 'tauri',
+  tokensPerSec = 0,
   requestedTab,
   launchRequest,
   onConsumeRequestedTab,
@@ -73,6 +104,11 @@ export function InspectorAndStreamPanel({
   commandsAvailable = true,
 }: InspectorAndStreamPanelProps) {
   const [tab, setTab] = useState<'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
+  const [rateHistory, setRateHistory] = useState<number[]>(() => Array(24).fill(0));
+
+  useEffect(() => {
+    setRateHistory((prev) => [...prev.slice(-23), tokensPerSec]);
+  }, [tokensPerSec]);
 
   useEffect(() => {
     if (requestedTab) {
@@ -114,6 +150,15 @@ export function InspectorAndStreamPanel({
     stats.total_input_tokens > 0
       ? Math.min(100, (stats.total_cache_read_tokens / stats.total_input_tokens) * 100)
       : 0;
+  const estimatedTotalUsd = useMemo(() => {
+    if (stats.model_breakdown.length === 0) {
+      return (totalTokens / 1_000_000) * 1.0;
+    }
+    const cacheDiscount = Math.max(0.4, 1 - (cacheRate / 100) * 0.55);
+    return stats.model_breakdown.reduce((sum, m) => {
+      return sum + (m.total_tokens / 1_000_000) * estimateUsdPerMillion(m.model) * cacheDiscount;
+    }, 0);
+  }, [stats.model_breakdown, totalTokens, cacheRate]);
   const topAgents = agents.slice(0, 8);
   const maxAgentTok = Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1);
 
@@ -128,18 +173,48 @@ export function InspectorAndStreamPanel({
       setProcStdout(null);
       return;
     }
-    invoke<string>('read_process_log', { sessionId })
+    apiReadProcessLog(sessionId, dataMode)
       .then((content) => setProcStdout({ sessionId, content }))
       .catch((e) => setProcStdout({ sessionId, content: String(e) }));
   };
 
   const handleKillProc = (pid: number) => {
-    invoke('kill_process', { pid })
+    apiKillProcess(pid, dataMode)
       .then(() => {
         setActionMsg(`Stopped PID ${pid}`);
         onRefresh();
       })
       .catch((e) => setActionMsg(`Failed PID ${pid}: ${String(e)}`));
+  };
+
+  const handleRunCron = (jobId: string) => {
+    apiTriggerCronJob(jobId, dataMode)
+      .then((msg) => {
+        setActionMsg(msg);
+        onRefresh();
+      })
+      .catch((e) => setActionMsg(`Cron error: ${String(e)}`));
+  };
+
+  const handleToggleCron = (jobId: string, enabled: boolean) => {
+    apiToggleCronJob(jobId, enabled, dataMode)
+      .then(() => onRefresh())
+      .catch((e) => setActionMsg(`Cron toggle error: ${String(e)}`));
+  };
+
+  const handleKanbanStatus = (
+    taskId: string,
+    status: 'todo' | 'in_progress' | 'done' | 'blocked'
+  ) => {
+    apiUpdateKanbanStatus(taskId, status, dataMode)
+      .then(() => onRefresh())
+      .catch((e) => setActionMsg(`Kanban error: ${String(e)}`));
+  };
+
+  const handleKanbanDelete = (taskId: string) => {
+    apiDeleteKanbanTask(taskId, dataMode)
+      .then(() => onRefresh())
+      .catch((e) => setActionMsg(`Kanban delete error: ${String(e)}`));
   };
 
   return (
@@ -257,6 +332,7 @@ export function InspectorAndStreamPanel({
         <SessionChatPanel
           selectedAgent={selectedAgent}
           lang={lang}
+          dataMode={dataMode}
           launchRequest={launchRequest}
           onConsumeLaunchRequest={onConsumeLaunchRequest}
           onRefresh={onRefresh}
@@ -488,6 +564,48 @@ export function InspectorAndStreamPanel({
                 <strong className="mono">{formatCompactTokens(stats.total_output_tokens)}</strong> · Cache:{' '}
                 <strong style={{ color: '#10b981' }}>{cacheRate.toFixed(1)}%</strong>
               </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', paddingTop: '6px', borderTop: '1px solid var(--panel-border)' }}>
+                <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <DollarSign size={11} color="#10b981" /> {tr.estimatedCostLabel}
+                </span>
+                <span className="mono" style={{ fontSize: '12.5px', fontWeight: 700, color: '#10b981' }}>
+                  ${estimatedTotalUsd.toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            {/* Live Throughput Sparkline */}
+            <div className="event-row" style={{ padding: '8px 12px', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  {tr.liveThroughputLabel}
+                </span>
+                <span className="mono" style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 700 }}>
+                  {tokensPerSec > 0 ? `+${tokensPerSec}/s` : '0/s'}
+                </span>
+              </div>
+              {(() => {
+                const maxVal = Math.max(10, ...rateHistory);
+                const pts = rateHistory
+                  .map((v, idx) => {
+                    const x = (idx / Math.max(1, rateHistory.length - 1)) * 220;
+                    const y = 30 - (v / maxVal) * 26;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(' ');
+                return (
+                  <svg viewBox="0 0 220 32" style={{ width: '100%', height: '32px', display: 'block' }}>
+                    <polyline
+                      fill="none"
+                      stroke="#38bdf8"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={pts}
+                    />
+                  </svg>
+                );
+              })()}
             </div>
 
             <div
@@ -602,6 +720,27 @@ export function InspectorAndStreamPanel({
                       Next: {job.next_run_at.replace('T', ' ').slice(0, 16)}
                     </div>
                   )}
+                  {commandsAvailable && (
+                    <div style={{ display: 'flex', gap: '5px', marginTop: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn active"
+                        style={{ padding: '2px 7px', fontSize: '10px' }}
+                        onClick={() => handleRunCron(job.id)}
+                      >
+                        <Play size={10} /> {tr.cronRunNow}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '2px 7px', fontSize: '10px' }}
+                        onClick={() => handleToggleCron(job.id, !job.enabled)}
+                      >
+                        {job.enabled ? <Pause size={10} /> : <Play size={10} />}
+                        {job.enabled ? 'Pause' : 'Enable'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -637,6 +776,39 @@ export function InspectorAndStreamPanel({
                   {task.last_failure_error && (
                     <div className="mono" style={{ fontSize: '10px', color: '#ef4444', marginTop: '3px' }}>
                       {task.last_failure_error}
+                    </div>
+                  )}
+                  {commandsAvailable && (
+                    <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap' }}>
+                      {task.status !== 'in_progress' && (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '2px 6px', fontSize: '10px' }}
+                          onClick={() => handleKanbanStatus(task.id, 'in_progress')}
+                        >
+                          <Play size={9} /> Start
+                        </button>
+                      )}
+                      {task.status !== 'done' && (
+                        <button
+                          type="button"
+                          className="btn active"
+                          style={{ padding: '2px 6px', fontSize: '10px' }}
+                          onClick={() => handleKanbanStatus(task.id, 'done')}
+                        >
+                          <Check size={9} /> Done
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '2px 6px', fontSize: '10px', color: '#ef4444', marginLeft: 'auto' }}
+                        onClick={() => handleKanbanDelete(task.id)}
+                        title="Delete"
+                      >
+                        <Trash2 size={9} />
+                      </button>
                     </div>
                   )}
                 </div>

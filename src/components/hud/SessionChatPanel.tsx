@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import {
   FileText,
   Paperclip,
@@ -10,6 +8,14 @@ import {
   X,
 } from 'lucide-react';
 import { AgentNode, ChatMessageItem, ChatStreamEvent } from '../../types/hermes';
+import {
+  apiCancelSessionChat,
+  apiGetSessionMessages,
+  apiSendSessionChat,
+  apiStageChatAttachment,
+  subscribeChatStream,
+} from '../../utils/hermesApi';
+import type { DataMode } from '../../utils/snapshotSource';
 import { getTranslations, Language } from '../../utils/i18n';
 import { MarkdownMessage } from './MarkdownMessage';
 
@@ -39,6 +45,7 @@ export interface ChatLaunchRequest {
 interface SessionChatPanelProps {
   selectedAgent: AgentNode | null;
   lang: Language;
+  dataMode?: DataMode;
   launchRequest?: ChatLaunchRequest | null;
   onConsumeLaunchRequest?: () => void;
   onRefresh: () => void;
@@ -58,6 +65,7 @@ function formatFileSize(bytes: number): string {
 export function SessionChatPanel({
   selectedAgent,
   lang,
+  dataMode = 'tauri',
   launchRequest,
   onConsumeLaunchRequest,
   onRefresh,
@@ -85,10 +93,10 @@ export function SessionChatPanel({
       setHistory([]);
       return;
     }
-    invoke<ChatMessageItem[]>('get_session_messages', { sessionId: targetSessionId })
+    apiGetSessionMessages(targetSessionId, dataMode)
       .then((msgs) => setHistory(msgs))
       .catch((err) => console.error('Failed to load session messages:', err));
-  }, [targetSessionId]);
+  }, [targetSessionId, dataMode]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -100,13 +108,16 @@ export function SessionChatPanel({
     setActiveSessionOverride(null);
     setHistory([]);
     setLiveBubbles([{ id: `usr_${Date.now()}`, role: 'user', text: launchRequest.prompt }]);
-    invoke<string>('send_session_chat', {
-      sessionId: null,
-      prompt: launchRequest.prompt,
-      attachmentPaths: [],
-      model: launchRequest.model,
-      cwd: launchRequest.cwd,
-    })
+    apiSendSessionChat(
+      {
+        sessionId: null,
+        prompt: launchRequest.prompt,
+        attachmentPaths: [],
+        model: launchRequest.model,
+        cwd: launchRequest.cwd,
+      },
+      dataMode
+    )
       .then((runId) => setActiveRunId(runId))
       .catch((err) => {
         setLiveBubbles((prev) => [
@@ -115,12 +126,10 @@ export function SessionChatPanel({
         ]);
       });
     onConsumeLaunchRequest?.();
-  }, [launchRequest, onConsumeLaunchRequest]);
+  }, [launchRequest, onConsumeLaunchRequest, dataMode]);
 
   useEffect(() => {
-    let unlistenFn: (() => void) | undefined;
-    listen<ChatStreamEvent>('hermes-chat-event', (event) => {
-      const ev = event.payload;
+    const handleStreamEvent = (ev: ChatStreamEvent) => {
       if (!activeRunIdRef.current || ev.run_id !== activeRunIdRef.current) {
         return;
       }
@@ -183,7 +192,7 @@ export function SessionChatPanel({
         }
         const sid = ev.session_id || targetSessionId;
         if (sid) {
-          invoke<ChatMessageItem[]>('get_session_messages', { sessionId: sid })
+          apiGetSessionMessages(sid, dataMode)
             .then((msgs) => {
               setHistory(msgs);
               setLiveBubbles([]);
@@ -201,16 +210,10 @@ export function SessionChatPanel({
         }
         onRefresh();
       }
-    })
-      .then((unlisten) => {
-        unlistenFn = unlisten;
-      })
-      .catch(console.error);
-
-    return () => {
-      if (unlistenFn) unlistenFn();
     };
-  }, [selectedAgent, targetSessionId, onRefresh]);
+
+    return subscribeChatStream(dataMode, () => activeRunIdRef.current, handleStreamEvent);
+  }, [selectedAgent, targetSessionId, onRefresh, dataMode]);
 
   const stageFiles = async (files: FileList | File[]) => {
     const arr = Array.from(files);
@@ -220,10 +223,7 @@ export function SessionChatPanel({
         const isImg = isImageFileName(name);
         const buf = await file.arrayBuffer();
         const bytes = Array.from(new Uint8Array(buf));
-        const stagedPath = await invoke<string>('stage_chat_attachment', {
-          fileName: name,
-          bytes,
-        });
+        const stagedPath = await apiStageChatAttachment(name, bytes, dataMode);
         const previewUrl = isImg ? URL.createObjectURL(file) : undefined;
         setAttachments((prev) => [
           ...prev,
@@ -254,7 +254,7 @@ export function SessionChatPanel({
         {
           id: `preview_${Date.now()}`,
           role: 'error',
-          text: 'Chat needs the desktop app (Tauri). This preview is read-only telemetry.',
+          text: 'Chat requires Desktop Tauri or an active Tailscale Bridge connection.',
         },
       ]);
       return;
@@ -278,13 +278,16 @@ export function SessionChatPanel({
     setAttachments([]);
 
     try {
-      const runId = await invoke<string>('send_session_chat', {
-        sessionId: targetSessionId || null,
-        prompt: text,
-        attachmentPaths,
-        model: null,
-        cwd: null,
-      });
+      const runId = await apiSendSessionChat(
+        {
+          sessionId: targetSessionId || null,
+          prompt: text,
+          attachmentPaths,
+          model: null,
+          cwd: null,
+        },
+        dataMode
+      );
       setActiveRunId(runId);
     } catch (err) {
       setLiveBubbles((prev) => [
@@ -296,7 +299,7 @@ export function SessionChatPanel({
 
   const handleStop = () => {
     if (!activeRunId) return;
-    invoke('cancel_session_chat', { runId: activeRunId }).catch(console.error);
+    apiCancelSessionChat(activeRunId, dataMode).catch(console.error);
     setActiveRunId(null);
   };
 

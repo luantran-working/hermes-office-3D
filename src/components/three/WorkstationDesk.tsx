@@ -354,13 +354,27 @@ export function WorkstationDesk({
         />
       </RoundedBox>
 
-      {/* Front LED Status Strip */}
+      {/* Front LED Status Strip + Mini Token Activity Gauge */}
       <mesh position={[0, 0.74, -0.472]}>
         <boxGeometry args={[1.62, 0.022, 0.015]} />
         <meshStandardMaterial
           color={statusMeta.color}
           emissive={statusMeta.color}
-          emissiveIntensity={isActive ? 1.4 : 0.4}
+          emissiveIntensity={isActive ? 1.4 : isDark ? 0.25 : 0.4}
+        />
+      </mesh>
+      <mesh position={[0, 0.773, 0.45]}>
+        <boxGeometry
+          args={[
+            Math.max(0.12, Math.min(1.1, ((agent.input_tokens + agent.output_tokens) / 250000) * 1.1)),
+            0.008,
+            0.018,
+          ]}
+        />
+        <meshStandardMaterial
+          color={statusMeta.color}
+          emissive={statusMeta.color}
+          emissiveIntensity={isActive ? 1.2 : 0.35}
         />
       </mesh>
 
@@ -453,7 +467,12 @@ export function WorkstationDesk({
           </RoundedBox>
           <mesh position={[0, 0, 0.02]}>
             <planeGeometry args={[0.74, 0.41]} />
-            <meshBasicMaterial map={primaryTex} toneMapped={false} />
+            <meshBasicMaterial
+              map={primaryTex}
+              toneMapped={false}
+              transparent={!isActive && isDark}
+              opacity={!isActive && isDark ? 0.58 : 1}
+            />
           </mesh>
           {/* Monitor Power LED */}
           <mesh position={[0.32, -0.215, 0.02]}>

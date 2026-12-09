@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { ListPlus, Play, X } from 'lucide-react';
 import { ProjectInfo } from '../../types/hermes';
+import { apiCreateKanbanTask } from '../../utils/hermesApi';
+import type { DataMode } from '../../utils/snapshotSource';
 import { getTranslations, Language } from '../../utils/i18n';
 
 interface LaunchWorkModalProps {
   projects: ProjectInfo[];
   lang: Language;
+  dataMode?: DataMode;
   onClose: () => void;
   onCreatedSession: (prompt: string, model: string | null, cwd: string | null) => void;
   onCreatedKanbanTask: () => void;
@@ -15,6 +17,7 @@ interface LaunchWorkModalProps {
 export function LaunchWorkModal({
   projects,
   lang,
+  dataMode = 'tauri',
   onClose,
   onCreatedSession,
   onCreatedKanbanTask,
@@ -46,11 +49,7 @@ export function LaunchWorkModal({
     if (!title.trim()) return;
     setSubmitting(true);
     try {
-      await invoke('create_kanban_task', {
-        title: title.trim(),
-        body: prompt.trim(),
-        priority,
-      });
+      await apiCreateKanbanTask(title.trim(), prompt.trim(), priority, dataMode);
       onCreatedKanbanTask();
       onClose();
     } catch (err) {

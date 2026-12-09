@@ -1,6 +1,9 @@
 import { CameraPreset, ThemeMode } from '../types/hermes';
 import { Language } from './i18n';
 
+export type GraphicsQualitySetting = 'auto' | 'high' | 'balanced' | 'lite';
+export type VoiceFilterSetting = 'all' | 'important';
+
 export interface LabSettings {
   language: Language;
   theme: ThemeMode;
@@ -8,6 +11,9 @@ export interface LabSettings {
   showHudPanels: boolean;
   showDrone: boolean;
   showPets: boolean;
+  followCam: boolean;
+  graphicsQuality: GraphicsQualitySetting;
+  desktopNotifications: boolean;
   soundEnabled: boolean;
   masterVolume: number;
   typingSoundEnabled: boolean;
@@ -18,6 +24,9 @@ export interface LabSettings {
   alertVolume: number;
   voiceEnabled: boolean;
   voiceVolume: number;
+  voiceFilter: VoiceFilterSetting;
+  voiceURI: string;
+  voiceRate: number;
   ambientSoundEnabled: boolean;
   ambientVolume: number;
   autoRotate: boolean;
@@ -36,6 +45,9 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   showHudPanels: true,
   showDrone: true,
   showPets: true,
+  followCam: true,
+  graphicsQuality: 'auto',
+  desktopNotifications: false,
   soundEnabled: true,
   masterVolume: 70,
   typingSoundEnabled: true,
@@ -46,6 +58,9 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   alertVolume: 75,
   voiceEnabled: true,
   voiceVolume: 85,
+  voiceFilter: 'all',
+  voiceURI: '',
+  voiceRate: 1.0,
   ambientSoundEnabled: false,
   ambientVolume: 30,
   autoRotate: false,
@@ -55,9 +70,10 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   cameraPreset: 'overview',
 };
 
-function clampVolume(value: unknown, fallback: number): number {
+function clampNum(value: unknown, min: number, max: number, fallback: number, round = true): number {
   if (typeof value !== 'number' || Number.isNaN(value)) return fallback;
-  return Math.max(0, Math.min(100, Math.round(value)));
+  const clamped = Math.max(min, Math.min(max, value));
+  return round ? Math.round(clamped) : Math.round(clamped * 100) / 100;
 }
 
 export function loadLabSettings(): LabSettings {
@@ -84,36 +100,53 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.showPets === 'boolean'
           ? parsed.showPets
           : DEFAULT_LAB_SETTINGS.showPets,
+      followCam:
+        typeof parsed.followCam === 'boolean'
+          ? parsed.followCam
+          : DEFAULT_LAB_SETTINGS.followCam,
+      graphicsQuality:
+        parsed.graphicsQuality === 'high' ||
+        parsed.graphicsQuality === 'balanced' ||
+        parsed.graphicsQuality === 'lite'
+          ? parsed.graphicsQuality
+          : 'auto',
+      desktopNotifications:
+        typeof parsed.desktopNotifications === 'boolean'
+          ? parsed.desktopNotifications
+          : DEFAULT_LAB_SETTINGS.desktopNotifications,
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled
           : DEFAULT_LAB_SETTINGS.soundEnabled,
-      masterVolume: clampVolume(parsed.masterVolume, DEFAULT_LAB_SETTINGS.masterVolume),
+      masterVolume: clampNum(parsed.masterVolume, 0, 100, DEFAULT_LAB_SETTINGS.masterVolume),
       typingSoundEnabled:
         typeof parsed.typingSoundEnabled === 'boolean'
           ? parsed.typingSoundEnabled
           : DEFAULT_LAB_SETTINGS.typingSoundEnabled,
-      typingVolume: clampVolume(parsed.typingVolume, DEFAULT_LAB_SETTINGS.typingVolume),
+      typingVolume: clampNum(parsed.typingVolume, 0, 100, DEFAULT_LAB_SETTINGS.typingVolume),
       dataFlowSoundEnabled:
         typeof parsed.dataFlowSoundEnabled === 'boolean'
           ? parsed.dataFlowSoundEnabled
           : DEFAULT_LAB_SETTINGS.dataFlowSoundEnabled,
-      dataFlowVolume: clampVolume(parsed.dataFlowVolume, DEFAULT_LAB_SETTINGS.dataFlowVolume),
+      dataFlowVolume: clampNum(parsed.dataFlowVolume, 0, 100, DEFAULT_LAB_SETTINGS.dataFlowVolume),
       alertSoundEnabled:
         typeof parsed.alertSoundEnabled === 'boolean'
           ? parsed.alertSoundEnabled
           : DEFAULT_LAB_SETTINGS.alertSoundEnabled,
-      alertVolume: clampVolume(parsed.alertVolume, DEFAULT_LAB_SETTINGS.alertVolume),
+      alertVolume: clampNum(parsed.alertVolume, 0, 100, DEFAULT_LAB_SETTINGS.alertVolume),
       voiceEnabled:
         typeof parsed.voiceEnabled === 'boolean'
           ? parsed.voiceEnabled
           : DEFAULT_LAB_SETTINGS.voiceEnabled,
-      voiceVolume: clampVolume(parsed.voiceVolume, DEFAULT_LAB_SETTINGS.voiceVolume),
+      voiceVolume: clampNum(parsed.voiceVolume, 0, 100, DEFAULT_LAB_SETTINGS.voiceVolume),
+      voiceFilter: parsed.voiceFilter === 'important' ? 'important' : 'all',
+      voiceURI: typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '',
+      voiceRate: clampNum(parsed.voiceRate, 0.75, 1.45, DEFAULT_LAB_SETTINGS.voiceRate, false),
       ambientSoundEnabled:
         typeof parsed.ambientSoundEnabled === 'boolean'
           ? parsed.ambientSoundEnabled
           : DEFAULT_LAB_SETTINGS.ambientSoundEnabled,
-      ambientVolume: clampVolume(parsed.ambientVolume, DEFAULT_LAB_SETTINGS.ambientVolume),
+      ambientVolume: clampNum(parsed.ambientVolume, 0, 100, DEFAULT_LAB_SETTINGS.ambientVolume),
       autoRotate:
         typeof parsed.autoRotate === 'boolean'
           ? parsed.autoRotate

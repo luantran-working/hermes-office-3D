@@ -3,9 +3,11 @@ let noiseBuffer: AudioBuffer | null = null;
 
 // Continuous ambient core hum nodes
 let ambientGain: GainNode | null = null;
+let ambientFilter: BiquadFilterNode | null = null;
 let ambientOsc1: OscillatorNode | null = null;
 let ambientOsc2: OscillatorNode | null = null;
 let ambientLfo: OscillatorNode | null = null;
+let birdTimerId: number | null = null;
 
 // Cooldowns so simultaneous agents do not distort or flood audio
 let lastTypingAt = 0;
@@ -362,10 +364,47 @@ export function playInteractionSfx(
   }
 }
 
+function playGardenBirdChirp(volume: number): void {
+  if (volume <= 0.01) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const chirps = Math.random() > 0.45 ? [0, 0.14] : [0];
+    chirps.forEach((offset) => {
+      const t0 = now + offset;
+      const fStart = 2100 + Math.random() * 900;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(fStart * 1.38, t0 + 0.045);
+      osc.frequency.exponentialRampToValueAtTime(fStart * 0.92, t0 + 0.095);
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.018 * volume, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
 /**
- * Smooth low-volume Gateway Core sci-fi ambient reactor hum.
+ * Smooth Day/Night Lab Ambience:
+ * - Night ('dark'): warm sci-fi Gateway Core reactor & server room hum.
+ * - Day ('light'): softer bright harmonic bed + occasional garden bird chirps.
  */
-export function updateAmbientHum(enabled: boolean, volume: number): void {
+export function updateAmbientHum(
+  enabled: boolean,
+  volume: number,
+  theme: 'dark' | 'light' = 'dark'
+): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
@@ -374,6 +413,10 @@ export function updateAmbientHum(enabled: boolean, volume: number): void {
       if (ambientGain) {
         ambientGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2);
       }
+      if (birdTimerId !== null) {
+        window.clearInterval(birdTimerId);
+        birdTimerId = null;
+      }
       return;
     }
 
@@ -381,17 +424,17 @@ export function updateAmbientHum(enabled: boolean, volume: number): void {
       ambientGain = ctx.createGain();
       ambientGain.gain.setValueAtTime(0.0001, ctx.currentTime);
 
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(240, ctx.currentTime);
+      ambientFilter = ctx.createBiquadFilter();
+      ambientFilter.type = 'lowpass';
+      ambientFilter.frequency.setValueAtTime(240, ctx.currentTime);
 
       ambientOsc1 = ctx.createOscillator();
       ambientOsc1.type = 'sine';
-      ambientOsc1.frequency.setValueAtTime(65.41, ctx.currentTime); // C2
+      ambientOsc1.frequency.setValueAtTime(65.41, ctx.currentTime);
 
       ambientOsc2 = ctx.createOscillator();
       ambientOsc2.type = 'triangle';
-      ambientOsc2.frequency.setValueAtTime(98.0, ctx.currentTime); // G2 subtle fifth
+      ambientOsc2.frequency.setValueAtTime(98.0, ctx.currentTime);
 
       ambientLfo = ctx.createOscillator();
       ambientLfo.type = 'sine';
@@ -399,11 +442,11 @@ export function updateAmbientHum(enabled: boolean, volume: number): void {
       const lfoDepth = ctx.createGain();
       lfoDepth.gain.setValueAtTime(28, ctx.currentTime);
       ambientLfo.connect(lfoDepth);
-      lfoDepth.connect(filter.frequency);
+      lfoDepth.connect(ambientFilter.frequency);
 
-      ambientOsc1.connect(filter);
-      ambientOsc2.connect(filter);
-      filter.connect(ambientGain);
+      ambientOsc1.connect(ambientFilter);
+      ambientOsc2.connect(ambientFilter);
+      ambientFilter.connect(ambientGain);
       ambientGain.connect(ctx.destination);
 
       ambientOsc1.start();
@@ -411,10 +454,61 @@ export function updateAmbientHum(enabled: boolean, volume: number): void {
       ambientLfo.start();
     }
 
-    const targetGain = Math.min(0.045, 0.038 * volume);
+    if (ambientFilter && ambientOsc1 && ambientOsc2) {
+      if (theme === 'light') {
+        ambientOsc1.frequency.setTargetAtTime(110.0, ctx.currentTime, 0.4);
+        ambientOsc2.frequency.setTargetAtTime(164.81, ctx.currentTime, 0.4);
+        ambientFilter.frequency.setTargetAtTime(360, ctx.currentTime, 0.4);
+      } else {
+        ambientOsc1.frequency.setTargetAtTime(65.41, ctx.currentTime, 0.4);
+        ambientOsc2.frequency.setTargetAtTime(98.0, ctx.currentTime, 0.4);
+        ambientFilter.frequency.setTargetAtTime(220, ctx.currentTime, 0.4);
+      }
+    }
+
+    const targetGain =
+      theme === 'light'
+        ? Math.min(0.028, 0.022 * volume)
+        : Math.min(0.045, 0.038 * volume);
     ambientGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.25);
+
+    // Periodic gentle garden bird chirps in Light/Day mode
+    if (theme === 'light') {
+      if (birdTimerId === null) {
+        birdTimerId = window.setInterval(() => {
+          if (Math.random() < 0.72) {
+            playGardenBirdChirp(volume);
+          }
+        }, 6500);
+      }
+    } else if (birdTimerId !== null) {
+      window.clearInterval(birdTimerId);
+      birdTimerId = null;
+    }
   } catch {
     // Ignore
+  }
+}
+
+export interface EnglishVoiceOption {
+  voiceURI: string;
+  name: string;
+  lang: string;
+}
+
+export function getAvailableEnglishVoices(): EnglishVoiceOption[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  try {
+    return window.speechSynthesis
+      .getVoices()
+      .filter((v) => v.lang.toLowerCase().startsWith('en'))
+      .map((v) => ({
+        voiceURI: v.voiceURI,
+        name: v.name,
+        lang: v.lang,
+      }));
+  } catch {
+    return [];
   }
 }
 
@@ -426,12 +520,17 @@ export function speakAgentAnnouncement(
   message: string,
   volume: number,
   agentSeed = 0,
-  options: { urgent?: boolean; minIntervalMs?: number } = {}
+  options: {
+    urgent?: boolean;
+    minIntervalMs?: number;
+    voiceURI?: string;
+    voiceRate?: number;
+  } = {}
 ): void {
   if (volume <= 0.01 || !message.trim()) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
-  const { urgent = false, minIntervalMs = 2600 } = options;
+  const { urgent = false, minIntervalMs = 2600, voiceURI = '', voiceRate = 1.0 } = options;
   const nowMs = performance.now();
   if (!urgent && nowMs - lastSpeechAt < minIntervalMs) return;
   if (!urgent && window.speechSynthesis.speaking) return;
@@ -446,7 +545,9 @@ export function speakAgentAnnouncement(
     const utter = new SpeechSynthesisUtterance(message);
     const voices = synth.getVoices();
     const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    const explicitVoice = voiceURI ? enVoices.find((v) => v.voiceURI === voiceURI) : undefined;
     const preferredVoice =
+      explicitVoice ||
       enVoices.find((v) => /natural|neural|google us|aria|guy|jenny|samantha/i.test(v.name)) ||
       enVoices[Math.abs(agentSeed) % Math.max(1, enVoices.length)] ||
       voices.find((v) => v.default);
@@ -455,7 +556,8 @@ export function speakAgentAnnouncement(
     }
     utter.lang = 'en-US';
     utter.volume = Math.max(0, Math.min(1, volume));
-    utter.rate = 0.96 + (Math.abs(agentSeed) % 5) * 0.03;
+    const seedOffset = ((Math.abs(agentSeed) % 5) - 2) * 0.02;
+    utter.rate = Math.max(0.7, Math.min(1.5, voiceRate + seedOffset));
     const pitchOffset = ((Math.abs(agentSeed) % 7) - 3) * 0.045;
     utter.pitch = Math.max(0.86, Math.min(1.22, 1.0 + pitchOffset));
 

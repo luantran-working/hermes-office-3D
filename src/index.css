@@ -952,23 +952,33 @@ textarea {
 
 .app-shell.compact .middle-grid {
   flex-direction: column;
-  justify-content: flex-start;
-  gap: 8px;
-  overflow-y: auto;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow: hidden;
   margin-top: 8px;
-  margin-bottom: 8px;
-  -webkit-overflow-scrolling: touch;
+  margin-bottom: 4px;
 }
 
-.app-shell.compact .left-rail,
-.app-shell.compact .right-rail {
+.mobile-sheet-tabs {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+  align-self: center;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  backdrop-filter: blur(14px);
+}
+
+.app-shell.compact .mobile-sheet-body {
   width: 100%;
-  max-height: 34vh;
-  flex-shrink: 0;
-}
-
-.app-shell.compact .right-rail {
-  max-height: 52vh;
+  height: 44vh;
+  max-height: 44vh;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  pointer-events: auto;
 }
 
 .app-shell.compact .bottom-bar {
@@ -991,8 +1001,8 @@ textarea {
     display: none;
   }
 
-  .app-shell.compact .left-rail,
-  .app-shell.compact .right-rail {
-    max-height: 40vh;
+  .app-shell.compact .mobile-sheet-body {
+    height: 47vh;
+    max-height: 47vh;
   }
 }

@@ -3,12 +3,15 @@ mod hermes;
 mod bridge;
 
 use hermes::{
-    cancel_chat_run, collect_snapshot, create_kanban_task_entry, kill_tracked_process,
-    open_local_directory, read_process_output_log, read_session_chat_history,
-    save_lab_screenshot_png, spawn_session_chat, stage_attachment_file, ChatMessageItem,
-    LabSnapshot,
+    cancel_chat_run, collect_snapshot, create_kanban_task_entry, delete_kanban_task_entry,
+    kill_tracked_process, open_local_directory, read_process_output_log,
+    read_session_chat_history, resolve_hermes_home, save_lab_screenshot_png, spawn_session_chat,
+    stage_attachment_file, toggle_cron_job_entry, trigger_cron_job_entry,
+    update_kanban_task_status_entry, ChatMessageItem, LabSnapshot, SharedChatEvents,
 };
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -22,6 +25,26 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct PollerConfig {
     max_desks: Arc<AtomicUsize>,
     active_chat_pids: Arc<Mutex<HashMap<String, u32>>>,
+    #[allow(dead_code)]
+    chat_events: SharedChatEvents,
+    bridge_token: Arc<Mutex<Option<String>>>,
+}
+
+fn bridge_token_file() -> PathBuf {
+    resolve_hermes_home().join("cache").join("labs-bridge-token.txt")
+}
+
+fn load_initial_bridge_token() -> Option<String> {
+    if let Ok(env_tok) = std::env::var("HERMES_LABS_BRIDGE_TOKEN") {
+        let trimmed = env_tok.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    fs::read_to_string(bridge_token_file())
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 #[tauri::command]
@@ -38,6 +61,34 @@ fn set_max_desks(state: State<PollerConfig>, max_desks: usize) {
     state
         .max_desks
         .store(max_desks.clamp(4, 24), Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn get_bridge_token(state: State<PollerConfig>) -> String {
+    state
+        .bridge_token
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_bridge_token(state: State<PollerConfig>, token: String) -> Result<(), String> {
+    let clean = token.trim().to_string();
+    let path = bridge_token_file();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if clean.is_empty() {
+        let _ = fs::remove_file(&path);
+    } else {
+        fs::write(&path, &clean).map_err(|e| format!("Failed to persist token: {}", e))?;
+    }
+    if let Ok(mut guard) = state.bridge_token.lock() {
+        *guard = if clean.is_empty() { None } else { Some(clean) };
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -94,6 +145,26 @@ fn cancel_session_chat(state: State<PollerConfig>, run_id: String) -> Result<(),
 #[tauri::command]
 fn create_kanban_task(title: String, body: String, priority: i64) -> Result<String, String> {
     create_kanban_task_entry(&title, &body, priority)
+}
+
+#[tauri::command]
+fn update_kanban_status(id: String, status: String) -> Result<(), String> {
+    update_kanban_task_status_entry(&id, &status)
+}
+
+#[tauri::command]
+fn delete_kanban_task(id: String) -> Result<(), String> {
+    delete_kanban_task_entry(&id)
+}
+
+#[tauri::command]
+fn trigger_cron_job(id: String) -> Result<String, String> {
+    trigger_cron_job_entry(&id)
+}
+
+#[tauri::command]
+fn toggle_cron_job(id: String, enabled: bool) -> Result<(), String> {
+    toggle_cron_job_entry(&id, enabled)
 }
 
 #[tauri::command]
@@ -157,7 +228,6 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
         let limit = max_desks.load(Ordering::Relaxed);
         let snapshot = collect_snapshot(limit);
 
-        // Update tray tooltip with live active/error counts
         #[cfg(desktop)]
         if let Some(tray) = app.tray_by_id("main-tray") {
             let active = snapshot
@@ -166,10 +236,7 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
                 .filter(|a| matches!(a.status.as_str(), "thinking" | "tool_use" | "working"))
                 .count();
             let err_cnt = snapshot.agents.iter().filter(|a| a.has_error).count();
-            let tip = format!(
-                "Hermes Labs 3D — {} active · {} err",
-                active, err_cnt
-            );
+            let tip = format!("Hermes Labs 3D — {} active · {} err", active, err_cnt);
             let _ = tray.set_tooltip(Some(&tip));
         }
 
@@ -182,20 +249,30 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
 pub fn run() {
     let max_desks = Arc::new(AtomicUsize::new(12));
     let active_chat_pids = Arc::new(Mutex::new(HashMap::new()));
+    let chat_events: SharedChatEvents = Arc::new(Mutex::new(HashMap::new()));
+    let bridge_token = Arc::new(Mutex::new(load_initial_bridge_token()));
     let poller_desks = Arc::clone(&max_desks);
+
     #[cfg(desktop)]
-    let bridge_desks = Arc::clone(&max_desks);
+    let bridge_state = bridge::BridgeState {
+        max_desks: Arc::clone(&max_desks),
+        active_chat_pids: Arc::clone(&active_chat_pids),
+        chat_events: Arc::clone(&chat_events),
+        auth_token: Arc::clone(&bridge_token),
+    };
 
     tauri::Builder::default()
         .manage(PollerConfig {
             max_desks,
             active_chat_pids,
+            chat_events,
+            bridge_token,
         })
         .setup(move |app| {
             #[cfg(desktop)]
             {
                 let _ = setup_system_tray(app.handle());
-                bridge::start(bridge_desks);
+                bridge::start(bridge_state);
             }
             start_telemetry_poller(app.handle().clone(), poller_desks);
             Ok(())
@@ -203,6 +280,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_lab_snapshot,
             set_max_desks,
+            get_bridge_token,
+            set_bridge_token,
             read_process_log,
             open_directory,
             kill_process,
@@ -211,6 +290,10 @@ pub fn run() {
             send_session_chat,
             cancel_session_chat,
             create_kanban_task,
+            update_kanban_status,
+            delete_kanban_task,
+            trigger_cron_job,
+            toggle_cron_job,
             save_lab_screenshot
         ])
         .run(tauri::generate_context!())

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
+import type { ThemeMode } from '../../types/hermes';
 
 function sampleClosedLoop(
   points: THREE.Vector3[],
@@ -16,7 +17,13 @@ function sampleClosedLoop(
   return { pos, angle };
 }
 
-function LabCat({ onPetClick }: { onPetClick?: () => void }) {
+function LabCat({
+  theme = 'dark',
+  onPetClick,
+}: {
+  theme?: ThemeMode;
+  onPetClick?: () => void;
+}) {
   const groupRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
@@ -50,7 +57,8 @@ function LabCat({ onPetClick }: { onPetClick?: () => void }) {
     const cycle = t % 14;
     const isPausing = cycle > 11.5;
     const walkTime = Math.floor(t / 14) * 11.5 + Math.min(cycle, 11.5);
-    const u = (walkTime * 0.022) % 1;
+    const speedMul = theme === 'light' ? 1.0 : 0.72;
+    const u = (walkTime * 0.022 * speedMul) % 1;
 
     const pos = curve.getPointAt(u);
     const tangent = curve.getTangentAt(u);
@@ -174,7 +182,13 @@ function LabCat({ onPetClick }: { onPetClick?: () => void }) {
   );
 }
 
-function LabDog({ onPetClick }: { onPetClick?: () => void }) {
+function LabDog({
+  theme = 'dark',
+  onPetClick,
+}: {
+  theme?: ThemeMode;
+  onPetClick?: () => void;
+}) {
   const groupRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
@@ -202,7 +216,8 @@ function LabDog({ onPetClick }: { onPetClick?: () => void }) {
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    const { pos, angle } = sampleClosedLoop(waypoints, t * 0.028 + 0.35);
+    const speedMul = theme === 'light' ? 1.0 : 0.72;
+    const { pos, angle } = sampleClosedLoop(waypoints, t * 0.028 * speedMul + 0.35);
 
     const hop = barkRef.current ? Math.abs(Math.sin(t * 16)) * 0.18 : 0;
 
@@ -319,14 +334,16 @@ function LabDog({ onPetClick }: { onPetClick?: () => void }) {
 }
 
 export function LabPets({
+  theme = 'dark',
   onInteractPet,
 }: {
+  theme?: ThemeMode;
   onInteractPet?: (pet: 'cat' | 'dog') => void;
 }) {
   return (
     <group>
-      <LabCat onPetClick={() => onInteractPet?.('cat')} />
-      <LabDog onPetClick={() => onInteractPet?.('dog')} />
+      <LabCat theme={theme} onPetClick={() => onInteractPet?.('cat')} />
+      <LabDog theme={theme} onPetClick={() => onInteractPet?.('dog')} />
     </group>
   );
 }

@@ -6,12 +6,14 @@ import {
   Activity,
   AlertTriangle,
   Bell,
+  BellRing,
   Boxes,
   CalendarClock,
   Camera,
   Cpu,
   Eye,
   EyeOff,
+  Gauge,
   Image as ImageIcon,
   Keyboard,
   Languages,
@@ -20,16 +22,20 @@ import {
   Mic,
   Minimize2,
   Moon,
+  Navigation,
   PawPrint,
   Plane,
   Radio,
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Search,
   Server,
   Settings,
+  Shield,
   Sliders,
   Sun,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -41,10 +47,12 @@ import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPane
 import { ChatLaunchRequest } from './components/hud/SessionChatPanel';
 import { LaunchWorkModal } from './components/hud/LaunchWorkModal';
 import { TerminalFocusModal } from './components/hud/TerminalFocusModal';
+import { CommandPaletteModal } from './components/hud/CommandPaletteModal';
 import { getTranslations } from './utils/i18n';
 import { formatCompactTokens } from './utils/labLayout';
 import {
   DEFAULT_LAB_SETTINGS,
+  GraphicsQualitySetting,
   LabSettings,
   loadLabSettings,
   saveLabSettings,
@@ -52,6 +60,8 @@ import {
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 import {
   computeChannelVolume,
+  EnglishVoiceOption,
+  getAvailableEnglishVoices,
   playDataTransmission,
   playInteractionSfx,
   playNotificationChime,
@@ -67,8 +77,10 @@ import {
   fetchBridgeSnapshot,
   isTauriEnv,
   persistBridgeBase,
+  persistBridgeToken,
   probeBridge,
   resolveBridgeBase,
+  resolveBridgeToken,
   startDemoFeed,
   subscribeBridge,
   type DataMode,
@@ -118,6 +130,9 @@ export function App() {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>(settings.cameraPreset);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'audio' | 'system'>('general');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileSheetTab, setMobileSheetTab] = useState<'roster' | 'inspector'>('roster');
+  const [englishVoices, setEnglishVoices] = useState<EnglishVoiceOption[]>([]);
   const [launchOpen, setLaunchOpen] = useState(false);
   const [terminalFocusAgentId, setTerminalFocusAgentId] = useState<string | null>(null);
   const [requestedTab, setRequestedTab] = useState<
@@ -149,12 +164,14 @@ export function App() {
   );
   const [bridgeBase, setBridgeBase] = useState(() => resolveBridgeBase());
   const [bridgeInput, setBridgeInput] = useState(() => resolveBridgeBase());
+  const [bridgeTokenInput, setBridgeTokenInput] = useState(() => resolveBridgeToken());
+  const [desktopBridgeToken, setDesktopBridgeToken] = useState('');
   const [feedEpoch, setFeedEpoch] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1440 : window.innerWidth
   );
-  // Chat / terminal / kanban commands only exist inside the Tauri runtime.
-  const commandsAvailable = dataMode === 'tauri';
+  // Commands work locally in Desktop Tauri AND remotely via Tailscale Bridge!
+  const commandsAvailable = dataMode === 'tauri' || dataMode === 'bridge';
   const compactViewport = viewportWidth < 900;
 
   useEffect(() => {
@@ -301,6 +318,65 @@ export function App() {
     settings.ambientVolume
   );
 
+  // Load available OS English TTS voices & desktop bridge security token
+  useEffect(() => {
+    const syncVoices = () => setEnglishVoices(getAvailableEnglishVoices());
+    syncVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
+    }
+    if (desktopRuntime) {
+      invoke<string>('get_bridge_token')
+        .then((tok) => setDesktopBridgeToken(tok))
+        .catch(() => {});
+    }
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
+      }
+    };
+  }, [desktopRuntime]);
+
+  const sendDesktopNotification = useCallback(
+    (title: string, body: string, tagAgentId?: string) => {
+      if (!settings.desktopNotifications || typeof window === 'undefined' || !('Notification' in window)) {
+        return;
+      }
+      if (Notification.permission !== 'granted') return;
+      // Show notification when window is backgrounded/minimized or on errors
+      if (!document.hidden && !title.startsWith('Error')) return;
+      try {
+        const note = new Notification(title, { body });
+        note.onclick = () => {
+          window.focus();
+          if (tagAgentId) {
+            setSelectedAgentId(tagAgentId);
+            setRequestedTab('chat');
+            setSettings((prev) => ({ ...prev, showHudPanels: true }));
+          }
+        };
+      } catch {
+        // Ignore restricted WebView notification environments
+      }
+    },
+    [settings.desktopNotifications]
+  );
+
+  const IMPORTANT_SCENARIOS = useMemo(
+    () =>
+      new Set<VoiceScenario>([
+        'completed',
+        'error',
+        'delegation',
+        'cron',
+        'kanban_done',
+        'gateway_online',
+        'gateway_offline',
+        'sample',
+      ]),
+    []
+  );
+
   const sayVoice = useCallback(
     (
       scenario: VoiceScenario,
@@ -309,6 +385,12 @@ export function App() {
       options: { urgent?: boolean; chatterCooldownMs?: number } = {}
     ) => {
       if (voiceVol <= 0.01) return;
+      if (
+        settings.voiceFilter === 'important' &&
+        !IMPORTANT_SCENARIOS.has(scenario)
+      ) {
+        return;
+      }
       const now = performance.now();
       const cooldown = options.chatterCooldownMs ?? 0;
       if (!options.urgent && cooldown > 0 && now - lastChatterAtRef.current < cooldown) {
@@ -321,15 +403,21 @@ export function App() {
       speakAgentAnnouncement(line, voiceVol, seed, {
         urgent: options.urgent,
         minIntervalMs: options.urgent ? 0 : 2600,
+        voiceURI: settings.voiceURI,
+        voiceRate: settings.voiceRate,
       });
     },
-    [voiceVol]
+    [voiceVol, settings.voiceFilter, settings.voiceURI, settings.voiceRate, IMPORTANT_SCENARIOS]
   );
 
-  // Sync Gateway Core ambient hum smoothly with audio settings
+  // Sync Day/Night Lab Ambience smoothly with audio settings & theme
   useEffect(() => {
-    updateAmbientHum(settings.soundEnabled && settings.ambientSoundEnabled, ambientVol);
-  }, [settings.soundEnabled, settings.ambientSoundEnabled, ambientVol]);
+    updateAmbientHum(
+      settings.soundEnabled && settings.ambientSoundEnabled,
+      ambientVol,
+      settings.theme
+    );
+  }, [settings.soundEnabled, settings.ambientSoundEnabled, ambientVol, settings.theme]);
 
   // Comprehensive Sound & Diverse English Voice announcements across all live events
   useEffect(() => {
@@ -422,6 +510,11 @@ export function App() {
             { agent: errAg.name, task: errAg.title || errAg.id },
             errAg.id.charCodeAt(0)
           );
+          sendDesktopNotification(
+            `Error: ${errAg.name}`,
+            errAg.last_error || errAg.title || 'Agent execution error',
+            errAg.id
+          );
         }
       } else if (finishedAgent) {
         playNotificationChime('success', alertVol);
@@ -429,6 +522,11 @@ export function App() {
           'completed',
           { agent: finishedAgent.name, task: finishedAgent.title || finishedAgent.id },
           finishedAgent.id.charCodeAt(0)
+        );
+        sendDesktopNotification(
+          `Completed: ${finishedAgent.name}`,
+          finishedAgent.title || 'Session completed cleanly.',
+          finishedAgent.id
         );
       } else if (doneKanbanTitle) {
         playNotificationChime('success', alertVol);
@@ -506,7 +604,7 @@ export function App() {
 
     prevDelegationCountRef.current = snapshot.delegations.length;
     prevGatewayRef.current = snapshot.gateway.running;
-  }, [snapshot, settings.soundEnabled, alertVol, sayVoice]);
+  }, [snapshot, settings.soundEnabled, alertVol, sayVoice, sendDesktopNotification]);
 
   useEffect(() => {
     if (!desktopRuntime) return;
@@ -588,6 +686,12 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+
       if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
@@ -621,6 +725,10 @@ export function App() {
       } else if (e.key.toLowerCase() === 'h') {
         setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }));
       } else if (e.key === 'Escape') {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+          return;
+        }
         if (terminalFocusAgentId) {
           setTerminalFocusAgentId(null);
           return;
@@ -639,7 +747,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCameraPreset, toggleFullscreen, settingsOpen, launchOpen, terminalFocusAgentId]);
+  }, [handleCameraPreset, toggleFullscreen, paletteOpen, settingsOpen, launchOpen, terminalFocusAgentId]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -692,6 +800,9 @@ export function App() {
     setSelectedAgentId(id);
     if (id) {
       setCameraPreset('focus');
+      if (compactViewport) {
+        setMobileSheetTab('inspector');
+      }
     }
   };
 
@@ -795,10 +906,17 @@ export function App() {
           showAllBubbles={settings.showAllBubbles && !compactViewport}
           showDrone={settings.showDrone}
           showPets={settings.showPets}
+          followCam={settings.followCam}
           autoRotate={settings.autoRotate}
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
-          quality={compactViewport && tauriAvailable ? 'lite' : 'high'}
+          quality={
+            settings.graphicsQuality !== 'auto'
+              ? settings.graphicsQuality
+              : compactViewport && tauriAvailable
+                ? 'lite'
+                : 'high'
+          }
         />
       </div>
 
@@ -990,6 +1108,15 @@ export function App() {
 
             <button
               type="button"
+              className={`icon-btn ${paletteOpen ? 'active' : ''}`}
+              onClick={() => setPaletteOpen(true)}
+              title="Command Palette (Ctrl+K)"
+            >
+              <Search size={13} />
+            </button>
+
+            <button
+              type="button"
               className={`icon-btn ${settingsOpen ? 'active' : ''}`}
               onClick={() => setSettingsOpen(true)}
               title={tr.tipSettings}
@@ -999,55 +1126,125 @@ export function App() {
           </div>
         </div>
 
-        {/* Side Panels */}
+        {/* Side Panels (Desktop 2-Rail HUD vs Mobile Bottom Sheet) */}
         {settings.showHudPanels ? (
-          <div className="middle-grid">
-            <div className="left-rail">
-              <AgentRosterPanel
-                agents={snapshot.agents}
-                selectedAgentId={selectedAgentId}
-                maxDesks={settings.maxDesks}
-                hideIdle={settings.hideIdle}
-                projectFilter={projectFilter}
-                lang={settings.language}
-                onChangeMaxDesks={(n) =>
-                  setSettings((prev) => ({ ...prev, maxDesks: n }))
-                }
-                onToggleHideIdle={() =>
-                  setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
-                }
-                onChangeProjectFilter={setProjectFilter}
-                onOpenNewModal={() => setLaunchOpen(true)}
-                onSelectAgent={(id) => handleSelectAgent(id)}
-              />
+          compactViewport ? (
+            <div className="middle-grid">
+              <div className="mobile-sheet-tabs">
+                <button
+                  type="button"
+                  className={`seg-btn ${mobileSheetTab === 'roster' ? 'active' : ''}`}
+                  onClick={() => setMobileSheetTab('roster')}
+                >
+                  <Users size={12} /> {tr.mobileTabRoster} ({snapshot.agents.length})
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${mobileSheetTab === 'inspector' ? 'active' : ''}`}
+                  onClick={() => setMobileSheetTab('inspector')}
+                >
+                  <MessageSquare size={12} /> {tr.mobileTabInspector}
+                </button>
+              </div>
+              <div className="mobile-sheet-body">
+                {mobileSheetTab === 'roster' ? (
+                  <AgentRosterPanel
+                    agents={snapshot.agents}
+                    selectedAgentId={selectedAgentId}
+                    maxDesks={settings.maxDesks}
+                    hideIdle={settings.hideIdle}
+                    projectFilter={projectFilter}
+                    lang={settings.language}
+                    onChangeMaxDesks={(n) =>
+                      setSettings((prev) => ({ ...prev, maxDesks: n }))
+                    }
+                    onToggleHideIdle={() =>
+                      setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
+                    }
+                    onChangeProjectFilter={setProjectFilter}
+                    onOpenNewModal={() => setLaunchOpen(true)}
+                    onSelectAgent={(id) => handleSelectAgent(id)}
+                  />
+                ) : (
+                  <InspectorAndStreamPanel
+                    selectedAgent={selectedAgent}
+                    agents={snapshot.agents}
+                    events={snapshot.events}
+                    errors={snapshot.errors}
+                    processes={snapshot.processes}
+                    kanbanTasks={snapshot.kanban_tasks}
+                    cronJobs={snapshot.cron_jobs}
+                    stats={snapshot.stats}
+                    lang={settings.language}
+                    dataMode={dataMode}
+                    tokensPerSec={tokensPerSec}
+                    requestedTab={requestedTab}
+                    launchRequest={launchRequest}
+                    onConsumeRequestedTab={() => setRequestedTab(null)}
+                    onConsumeLaunchRequest={() => setLaunchRequest(null)}
+                    onClearSelection={() => {
+                      setSelectedAgentId(null);
+                      handleCameraPreset('overview');
+                    }}
+                    onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
+                    onFocusCronStation={() => handleCameraPreset('cron')}
+                    onRefresh={handleRefresh}
+                    commandsAvailable={commandsAvailable}
+                  />
+                )}
+              </div>
             </div>
+          ) : (
+            <div className="middle-grid">
+              <div className="left-rail">
+                <AgentRosterPanel
+                  agents={snapshot.agents}
+                  selectedAgentId={selectedAgentId}
+                  maxDesks={settings.maxDesks}
+                  hideIdle={settings.hideIdle}
+                  projectFilter={projectFilter}
+                  lang={settings.language}
+                  onChangeMaxDesks={(n) =>
+                    setSettings((prev) => ({ ...prev, maxDesks: n }))
+                  }
+                  onToggleHideIdle={() =>
+                    setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))
+                  }
+                  onChangeProjectFilter={setProjectFilter}
+                  onOpenNewModal={() => setLaunchOpen(true)}
+                  onSelectAgent={(id) => handleSelectAgent(id)}
+                />
+              </div>
 
-            <div className="right-rail">
-              <InspectorAndStreamPanel
-                selectedAgent={selectedAgent}
-                agents={snapshot.agents}
-                events={snapshot.events}
-                errors={snapshot.errors}
-                processes={snapshot.processes}
-                kanbanTasks={snapshot.kanban_tasks}
-                cronJobs={snapshot.cron_jobs}
-                stats={snapshot.stats}
-                lang={settings.language}
-                requestedTab={requestedTab}
-                launchRequest={launchRequest}
-                onConsumeRequestedTab={() => setRequestedTab(null)}
-                onConsumeLaunchRequest={() => setLaunchRequest(null)}
-                onClearSelection={() => {
-                  setSelectedAgentId(null);
-                  handleCameraPreset('overview');
-                }}
-                onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
-                onFocusCronStation={() => handleCameraPreset('cron')}
-                onRefresh={handleRefresh}
-                commandsAvailable={commandsAvailable}
-              />
+              <div className="right-rail">
+                <InspectorAndStreamPanel
+                  selectedAgent={selectedAgent}
+                  agents={snapshot.agents}
+                  events={snapshot.events}
+                  errors={snapshot.errors}
+                  processes={snapshot.processes}
+                  kanbanTasks={snapshot.kanban_tasks}
+                  cronJobs={snapshot.cron_jobs}
+                  stats={snapshot.stats}
+                  lang={settings.language}
+                  dataMode={dataMode}
+                  tokensPerSec={tokensPerSec}
+                  requestedTab={requestedTab}
+                  launchRequest={launchRequest}
+                  onConsumeRequestedTab={() => setRequestedTab(null)}
+                  onConsumeLaunchRequest={() => setLaunchRequest(null)}
+                  onClearSelection={() => {
+                    setSelectedAgentId(null);
+                    handleCameraPreset('overview');
+                  }}
+                  onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
+                  onFocusCronStation={() => handleCameraPreset('cron')}
+                  onRefresh={handleRefresh}
+                  commandsAvailable={commandsAvailable}
+                />
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <div style={{ flex: 1 }} />
         )}
@@ -1219,6 +1416,45 @@ export function App() {
                 <button
                   type="button"
                   className="setting-row"
+                  onClick={() =>
+                    setSettings((prev) => ({ ...prev, followCam: !prev.followCam }))
+                  }
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Navigation size={14} color="#10b981" /> {tr.settingFollowCam}
+                  </span>
+                  <span className={`toggle-pill ${settings.followCam ? 'on' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  className="setting-row"
+                  onClick={async () => {
+                    const next = !settings.desktopNotifications;
+                    if (
+                      next &&
+                      typeof window !== 'undefined' &&
+                      'Notification' in window &&
+                      Notification.permission === 'default'
+                    ) {
+                      try {
+                        await Notification.requestPermission();
+                      } catch {
+                        // Ignore
+                      }
+                    }
+                    setSettings((prev) => ({ ...prev, desktopNotifications: next }));
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <BellRing size={14} color="#f59e0b" /> {tr.settingNotifications}
+                  </span>
+                  <span className={`toggle-pill ${settings.desktopNotifications ? 'on' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  className="setting-row"
                   onClick={toggleFullscreen}
                 >
                   <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1231,6 +1467,34 @@ export function App() {
                   </span>
                   <span className={`toggle-pill ${settings.fullscreen ? 'on' : ''}`} />
                 </button>
+
+                <div className="setting-row" style={{ cursor: 'default' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Gauge size={14} color="#818cf8" /> {tr.settingGraphicsQuality}
+                  </span>
+                  <div className="segmented-group">
+                    {(
+                      [
+                        ['auto', tr.qualityAuto],
+                        ['high', tr.qualityHigh],
+                        ['balanced', tr.qualityBalanced],
+                        ['lite', tr.qualityLite],
+                      ] as [GraphicsQualitySetting, string][]
+                    ).map(([qKey, qLabel]) => (
+                      <button
+                        key={qKey}
+                        type="button"
+                        className={`seg-btn ${settings.graphicsQuality === qKey ? 'active' : ''}`}
+                        style={{ padding: '3px 7px', fontSize: '10.5px' }}
+                        onClick={() =>
+                          setSettings((prev) => ({ ...prev, graphicsQuality: qKey }))
+                        }
+                      >
+                        {qLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="setting-row" style={{ cursor: 'default' }}>
                   <span>{tr.settingMaxDesks}</span>
@@ -1367,6 +1631,80 @@ export function App() {
                   );
                 })}
 
+                {/* Voice Verbosity, OS Actor & Speech Speed */}
+                <div className="audio-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-main)' }}>
+                      {tr.settingVoiceMode}
+                    </span>
+                    <div className="segmented-group">
+                      <button
+                        type="button"
+                        className={`seg-btn ${settings.voiceFilter === 'all' ? 'active' : ''}`}
+                        style={{ padding: '2px 8px', fontSize: '10.5px' }}
+                        onClick={() =>
+                          setSettings((prev) => ({ ...prev, voiceFilter: 'all' }))
+                        }
+                      >
+                        {tr.voiceModeAll}
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${settings.voiceFilter === 'important' ? 'active' : ''}`}
+                        style={{ padding: '2px 8px', fontSize: '10.5px' }}
+                        onClick={() =>
+                          setSettings((prev) => ({ ...prev, voiceFilter: 'important' }))
+                        }
+                      >
+                        {tr.voiceModeImportant}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-main)', flexShrink: 0 }}>
+                      {tr.settingVoiceActor}
+                    </span>
+                    <select
+                      className="search-box"
+                      style={{ flex: 1, minWidth: 0, padding: '3px 7px', fontSize: '11px' }}
+                      value={settings.voiceURI}
+                      disabled={!settings.soundEnabled || !settings.voiceEnabled}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, voiceURI: e.target.value }))
+                      }
+                    >
+                      <option value="">{tr.voiceActorAuto}</option>
+                      {englishVoices.map((v) => (
+                        <option key={v.voiceURI} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="volume-row">
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', flexShrink: 0 }}>
+                      {tr.settingVoiceRate}
+                    </span>
+                    <input
+                      type="range"
+                      min={75}
+                      max={145}
+                      value={Math.round(settings.voiceRate * 100)}
+                      disabled={!settings.soundEnabled || !settings.voiceEnabled}
+                      className="volume-slider"
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          voiceRate: Number(e.target.value) / 100,
+                        }))
+                      }
+                    />
+                    <span className="volume-val mono">{settings.voiceRate.toFixed(2)}x</span>
+                  </div>
+                </div>
+
                 <div className="audio-card">
                   <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                     {tr.testSoundsLabel}
@@ -1405,7 +1743,11 @@ export function App() {
                           buildEnglishVoiceLine('sample'),
                           Math.max(0.6, voiceVol || settings.masterVolume / 100),
                           Math.floor(Math.random() * 10),
-                          { urgent: true }
+                          {
+                            urgent: true,
+                            voiceURI: settings.voiceURI,
+                            voiceRate: settings.voiceRate,
+                          }
                         );
                       }}
                     >
@@ -1458,6 +1800,7 @@ export function App() {
                         style={{ padding: '6px 10px' }}
                         onClick={() => {
                           persistBridgeBase(bridgeInput);
+                          persistBridgeToken(bridgeTokenInput);
                           setBridgeBase(resolveBridgeBase());
                           setFeedEpoch((prev) => prev + 1);
                           setSettingsOpen(false);
@@ -1466,6 +1809,13 @@ export function App() {
                         Connect
                       </button>
                     </div>
+                    <input
+                      type="password"
+                      className="search-box mono"
+                      value={bridgeTokenInput}
+                      placeholder="Bridge Access Token / PIN (optional)"
+                      onChange={(e) => setBridgeTokenInput(e.target.value)}
+                    />
                     <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
                       Mode {dataMode.toUpperCase()} · {describeBridgeBase(bridgeBase)}
                     </span>
@@ -1473,12 +1823,50 @@ export function App() {
                 )}
 
                 {desktopRuntime && (
-                  <div className="setting-row" style={{ cursor: 'default', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Hermes Home</span>
-                    <span className="mono" style={{ fontSize: '11px', wordBreak: 'break-all' }}>
-                      {snapshot.hermes_home}
-                    </span>
-                  </div>
+                  <>
+                    <div className="setting-row" style={{ cursor: 'default', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Hermes Home</span>
+                      <span className="mono" style={{ fontSize: '11px', wordBreak: 'break-all' }}>
+                        {snapshot.hermes_home}
+                      </span>
+                    </div>
+
+                    <div
+                      className="setting-row"
+                      style={{
+                        cursor: 'default',
+                        flexDirection: 'column',
+                        alignItems: 'stretch',
+                        gap: '6px',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px' }}>
+                        <Shield size={13} color="#38bdf8" /> Remote Bridge Access Token (Optional)
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <input
+                          type="password"
+                          className="search-box mono"
+                          style={{ flex: 1, minWidth: 0 }}
+                          value={desktopBridgeToken}
+                          placeholder="Leave empty for open Tailscale access"
+                          onChange={(e) => setDesktopBridgeToken(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '6px 10px' }}
+                          onClick={() => {
+                            invoke('set_bridge_token', { token: desktopBridgeToken })
+                              .then(() => showToast('Updated remote bridge token'))
+                              .catch((err) => showToast(String(err)));
+                          }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </>
                 )}
 
                 <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
@@ -1533,14 +1921,48 @@ export function App() {
         <LaunchWorkModal
           projects={snapshot.projects}
           lang={settings.language}
+          dataMode={dataMode}
           onClose={() => setLaunchOpen(false)}
           onCreatedSession={(prompt, model, cwd) => {
             setSelectedAgentId(null);
             setSettings((prev) => ({ ...prev, showHudPanels: true }));
+            if (compactViewport) setMobileSheetTab('inspector');
             setRequestedTab('chat');
             setLaunchRequest({ id: Date.now(), prompt, model, cwd });
           }}
           onCreatedKanbanTask={handleRefresh}
+        />
+      )}
+
+      {/* Ctrl+K Command Palette */}
+      {paletteOpen && (
+        <CommandPaletteModal
+          agents={snapshot.agents}
+          lang={settings.language}
+          onClose={() => setPaletteOpen(false)}
+          onSelectAgent={(id, openChat) => {
+            handleSelectAgent(id);
+            setSettings((prev) => ({ ...prev, showHudPanels: true }));
+            if (openChat) setRequestedTab('chat');
+            else setRequestedTab('inspector');
+          }}
+          onCameraPreset={handleCameraPreset}
+          onOpenSettings={(tab) => {
+            if (tab) setSettingsTab(tab);
+            setSettingsOpen(true);
+          }}
+          onOpenNewModal={() => setLaunchOpen(true)}
+          onToggleTheme={() =>
+            setSettings((prev) => ({
+              ...prev,
+              theme: prev.theme === 'dark' ? 'light' : 'dark',
+            }))
+          }
+          onToggleHud={() =>
+            setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }))
+          }
+          onToggleFullscreen={toggleFullscreen}
+          onRefresh={handleRefresh}
         />
       )}
 

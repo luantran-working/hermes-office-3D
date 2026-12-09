@@ -1,27 +1,52 @@
-//! Tiny local HTTP bridge so the web build (and the Android app) can read the
-//! same telemetry the desktop window shows.
+//! Local HTTP/SSE telemetry & remote-control bridge so web/mobile clients
+//! over Tailscale can inspect Hermes Labs 3D and optionally send chat/tasks.
 //!
 //! Endpoints:
-//!   GET /api/health    -> {"ok":true,"version":"..."}
-//!   GET /api/snapshot  -> LabSnapshot JSON (single shot)
-//!   GET /api/stream    -> text/event-stream, one `data: <LabSnapshot JSON>` per ~400 ms
-//!
-//! Enabled by default on 127.0.0.1:4789. Override with:
-//!   HERMES_LABS_BRIDGE_PORT=4789   (0 disables, e.g. on Android)
-//!   HERMES_LABS_BRIDGE_HOST=0.0.0.0
+//!   GET  /api/health                  -> {"ok":true,"version":"...","auth_required":bool,"remote_control":true}
+//!   GET  /api/snapshot                -> LabSnapshot JSON
+//!   GET  /api/stream                  -> SSE stream of LabSnapshot JSON
+//!   GET  /api/chat/history?session_id=
+//!   GET  /api/chat/events?run_id=&since=
+//!   POST /api/chat/upload             -> {"path": "..."}
+//!   POST /api/chat/send               -> {"run_id": "..."}
+//!   POST /api/chat/cancel
+//!   GET  /api/process/log?session_id=
+//!   POST /api/process/kill
+//!   POST /api/kanban/create           -> {"id": "..."}
+//!   POST /api/kanban/status
+//!   POST /api/kanban/delete
+//!   POST /api/cron/run
+//!   POST /api/cron/toggle
+//!   POST /api/max_desks
 
-use crate::hermes::collect_snapshot;
+use crate::hermes::{
+    cancel_chat_run, collect_snapshot, create_kanban_task_entry, delete_kanban_task_entry,
+    kill_tracked_process, read_process_output_log, read_session_chat_history,
+    spawn_session_chat_with_store, stage_attachment_file, toggle_cron_job_entry,
+    trigger_cron_job_entry, update_kanban_task_status_entry, SharedChatEvents,
+};
+use serde::Deserialize;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 const DEFAULT_PORT: u16 = 4789;
 const STREAM_INTERVAL_MS: u64 = 400;
+const MAX_BODY_BYTES: usize = 8 * 1024 * 1024; // 8 MB max upload payload
 
-pub fn start(max_desks: Arc<AtomicUsize>) {
+#[derive(Clone)]
+pub struct BridgeState {
+    pub max_desks: Arc<AtomicUsize>,
+    pub active_chat_pids: Arc<Mutex<HashMap<String, u32>>>,
+    pub chat_events: SharedChatEvents,
+    pub auth_token: Arc<Mutex<Option<String>>>,
+}
+
+pub fn start(state: BridgeState) {
     let port = std::env::var("HERMES_LABS_BRIDGE_PORT")
         .ok()
         .and_then(|v| v.trim().parse::<u16>().ok())
@@ -44,15 +69,15 @@ pub fn start(max_desks: Arc<AtomicUsize>) {
             }
         };
         println!(
-            "[bridge] telemetry available at http://{}/api/snapshot (SSE: /api/stream)",
+            "[bridge] telemetry & remote control available at http://{}/api/snapshot",
             addr
         );
 
         for incoming in listener.incoming() {
             match incoming {
                 Ok(stream) => {
-                    let desks = Arc::clone(&max_desks);
-                    thread::spawn(move || handle_connection(stream, desks));
+                    let st = state.clone();
+                    thread::spawn(move || handle_connection(stream, st));
                 }
                 Err(err) => eprintln!("[bridge] accept error: {}", err),
             }
@@ -61,67 +86,476 @@ pub fn start(max_desks: Arc<AtomicUsize>) {
 }
 
 fn cors_headers() -> &'static str {
-    "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\n"
+    "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Hermes-Token\r\n"
 }
 
-fn handle_connection(mut stream: TcpStream, max_desks: Arc<AtomicUsize>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+fn parse_query_param(target: &str, key: &str) -> Option<String> {
+    let (_, query) = target.split_once('?')?;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return Some(url_decode(v));
+            }
+        }
+    }
+    None
+}
 
-    let mut buf = [0u8; 4096];
-    let read = match stream.read(&mut buf) {
-        Ok(0) | Err(_) => return,
-        Ok(n) => n,
+fn url_decode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'+' {
+            out.push(' ');
+            i += 1;
+        } else if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val as char);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push('%');
+            i += 1;
+        } else {
+            out.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+struct HttpRequest {
+    method: String,
+    target: String,
+    path: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+fn read_http_request(stream: &mut TcpStream) -> Option<HttpRequest> {
+    let mut buf = Vec::with_capacity(8192);
+    let mut chunk = [0u8; 4096];
+    let header_end;
+
+    loop {
+        let n = stream.read(&mut chunk).ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+        if buf.len() > 64 * 1024 {
+            return None;
+        }
+    }
+
+    let head_str = String::from_utf8_lossy(&buf[..header_end]);
+    let mut lines = head_str.lines();
+    let req_line = lines.next()?;
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let target = parts.next()?.to_string();
+    let path = target.split('?').next().unwrap_or("/").to_string();
+
+    let mut headers = HashMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let content_len = headers
+        .get("content-length")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(MAX_BODY_BYTES);
+
+    let mut body = buf[header_end..].to_vec();
+    while body.len() < content_len {
+        let n = stream.read(&mut chunk).ok()?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..n]);
+        if body.len() >= MAX_BODY_BYTES {
+            break;
+        }
+    }
+    body.truncate(content_len);
+
+    Some(HttpRequest {
+        method,
+        target,
+        path,
+        headers,
+        body,
+    })
+}
+
+fn is_authorized(req: &HttpRequest, state: &BridgeState) -> bool {
+    let expected = state
+        .auth_token
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .filter(|t| !t.trim().is_empty());
+
+    let Some(expected) = expected else {
+        return true;
     };
-    let request = String::from_utf8_lossy(&buf[..read]);
-    let mut parts = request.lines().next().unwrap_or("").split_whitespace();
-    let method = parts.next().unwrap_or("GET");
-    let target = parts.next().unwrap_or("/");
-    let path = target.split('?').next().unwrap_or("/");
 
-    if method == "OPTIONS" {
+    if let Some(tok) = req.headers.get("x-hermes-token") {
+        if tok.trim() == expected.trim() {
+            return true;
+        }
+    }
+    if let Some(auth) = req.headers.get("authorization") {
+        if let Some(bearer) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer "))
+        {
+            if bearer.trim() == expected.trim() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[derive(Deserialize)]
+struct ChatSendPayload {
+    session_id: Option<String>,
+    prompt: String,
+    #[serde(default)]
+    attachment_paths: Vec<String>,
+    model: Option<String>,
+    cwd: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ChatUploadPayload {
+    file_name: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct CancelChatPayload {
+    run_id: String,
+}
+
+#[derive(Deserialize)]
+struct KanbanCreatePayload {
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default = "default_prio")]
+    priority: i64,
+}
+fn default_prio() -> i64 {
+    1
+}
+
+#[derive(Deserialize)]
+struct KanbanStatusPayload {
+    id: String,
+    status: String,
+}
+
+#[derive(Deserialize)]
+struct IdPayload {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct CronTogglePayload {
+    id: String,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct KillPidPayload {
+    pid: u32,
+}
+
+#[derive(Deserialize)]
+struct MaxDesksPayload {
+    max_desks: usize,
+}
+
+fn write_json_ok<T: serde::Serialize>(stream: &mut TcpStream, val: &T) {
+    match serde_json::to_string(val) {
+        Ok(body) => {
+            let _ = write_body(stream, "200 OK", "application/json", &body);
+        }
+        Err(err) => write_json_err(stream, "500 Internal Server Error", &err.to_string()),
+    }
+}
+
+fn write_json_err(stream: &mut TcpStream, status: &str, msg: &str) {
+    let payload = serde_json::json!({ "error": msg });
+    let _ = write_body(stream, status, "application/json", &payload.to_string());
+}
+
+fn handle_connection(mut stream: TcpStream, state: BridgeState) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(12)));
+
+    let Some(req) = read_http_request(&mut stream) else {
+        return;
+    };
+
+    if req.method == "OPTIONS" {
         let _ = write_head(&mut stream, "204 No Content", "text/plain", 0);
         let _ = stream.flush();
         return;
     }
 
-    if method != "GET" && method != "HEAD" {
-        let _ = write_body(&mut stream, "405 Method Not Allowed", "text/plain", "method not allowed");
-        return;
-    }
-
-    match path {
+    match req.path.as_str() {
         "/api/health" | "/health" => {
-            let body = format!(
-                "{{\"ok\":true,\"version\":\"{}\",\"desks\":{}}}",
-                env!("CARGO_PKG_VERSION"),
-                max_desks.load(Ordering::Relaxed)
-            );
-            let _ = write_body(&mut stream, "200 OK", "application/json", &body);
+            let auth_required = state
+                .auth_token
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|s| !s.trim().is_empty()))
+                .unwrap_or(false);
+            let payload = serde_json::json!({
+                "ok": true,
+                "version": env!("CARGO_PKG_VERSION"),
+                "desks": state.max_desks.load(Ordering::Relaxed),
+                "auth_required": auth_required,
+                "remote_control": true,
+            });
+            write_json_ok(&mut stream, &payload);
         }
         "/api/snapshot" | "/snapshot" => {
-            let snapshot = collect_snapshot(max_desks.load(Ordering::Relaxed));
-            match serde_json::to_string(&snapshot) {
-                Ok(body) => {
-                    let _ = write_body(&mut stream, "200 OK", "application/json", &body);
-                }
-                Err(err) => {
-                    let _ = write_body(
-                        &mut stream,
-                        "500 Internal Server Error",
-                        "application/json",
-                        &format!("{{\"error\":\"serialize failed: {}\"}}", err),
-                    );
-                }
+            let snapshot = collect_snapshot(state.max_desks.load(Ordering::Relaxed));
+            write_json_ok(&mut stream, &snapshot);
+        }
+        "/api/stream" | "/stream" => stream_events(stream, state.max_desks),
+        "/api/chat/history" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            let sid = parse_query_param(&req.target, "session_id").unwrap_or_default();
+            match read_session_chat_history(&sid) {
+                Ok(msgs) => write_json_ok(&mut stream, &msgs),
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
             }
         }
-        "/api/stream" | "/stream" => stream_events(stream, max_desks),
+        "/api/chat/events" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            let run_id = parse_query_param(&req.target, "run_id").unwrap_or_default();
+            let since = parse_query_param(&req.target, "since")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(0);
+            let events = state
+                .chat_events
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&run_id).cloned())
+                .unwrap_or_default();
+            let slice = if since < events.len() {
+                events[since..].to_vec()
+            } else {
+                Vec::new()
+            };
+            let done = slice
+                .iter()
+                .any(|e| matches!(e.event_type.as_str(), "result" | "error" | "done"))
+                || state
+                    .active_chat_pids
+                    .lock()
+                    .map(|p| !p.contains_key(&run_id))
+                    .unwrap_or(false);
+            let payload = serde_json::json!({
+                "events": slice,
+                "next_index": events.len(),
+                "done": done,
+            });
+            write_json_ok(&mut stream, &payload);
+        }
+        "/api/chat/upload" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<ChatUploadPayload>(&req.body) {
+                Ok(p) => match stage_attachment_file(&p.file_name, &p.bytes) {
+                    Ok(path) => write_json_ok(&mut stream, &serde_json::json!({ "path": path })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/chat/send" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<ChatSendPayload>(&req.body) {
+                Ok(p) => match spawn_session_chat_with_store(
+                    None,
+                    Some(Arc::clone(&state.chat_events)),
+                    Arc::clone(&state.active_chat_pids),
+                    p.session_id,
+                    p.prompt,
+                    p.attachment_paths,
+                    p.model,
+                    p.cwd,
+                ) {
+                    Ok(run_id) => write_json_ok(&mut stream, &serde_json::json!({ "run_id": run_id })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/chat/cancel" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<CancelChatPayload>(&req.body) {
+                Ok(p) => match cancel_chat_run(&state.active_chat_pids, &p.run_id) {
+                    Ok(()) => write_json_ok(&mut stream, &serde_json::json!({ "ok": true })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/process/log" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            let sid = parse_query_param(&req.target, "session_id").unwrap_or_default();
+            match read_process_output_log(&sid) {
+                Ok(content) => write_json_ok(&mut stream, &serde_json::json!({ "content": content })),
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+            }
+        }
+        "/api/process/kill" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<KillPidPayload>(&req.body) {
+                Ok(p) => match kill_tracked_process(p.pid) {
+                    Ok(()) => write_json_ok(&mut stream, &serde_json::json!({ "ok": true })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/kanban/create" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<KanbanCreatePayload>(&req.body) {
+                Ok(p) => match create_kanban_task_entry(&p.title, &p.body, p.priority) {
+                    Ok(id) => write_json_ok(&mut stream, &serde_json::json!({ "id": id })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/kanban/status" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<KanbanStatusPayload>(&req.body) {
+                Ok(p) => match update_kanban_task_status_entry(&p.id, &p.status) {
+                    Ok(()) => write_json_ok(&mut stream, &serde_json::json!({ "ok": true })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/kanban/delete" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<IdPayload>(&req.body) {
+                Ok(p) => match delete_kanban_task_entry(&p.id) {
+                    Ok(()) => write_json_ok(&mut stream, &serde_json::json!({ "ok": true })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/cron/run" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<IdPayload>(&req.body) {
+                Ok(p) => match trigger_cron_job_entry(&p.id) {
+                    Ok(msg) => write_json_ok(&mut stream, &serde_json::json!({ "message": msg })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/cron/toggle" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<CronTogglePayload>(&req.body) {
+                Ok(p) => match toggle_cron_job_entry(&p.id, p.enabled) {
+                    Ok(()) => write_json_ok(&mut stream, &serde_json::json!({ "ok": true })),
+                    Err(err) => write_json_err(&mut stream, "400 Bad Request", &err),
+                },
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
+        "/api/max_desks" if req.method == "POST" => {
+            if !is_authorized(&req, &state) {
+                write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
+                return;
+            }
+            match serde_json::from_slice::<MaxDesksPayload>(&req.body) {
+                Ok(p) => {
+                    state
+                        .max_desks
+                        .store(p.max_desks.clamp(4, 24), Ordering::Relaxed);
+                    write_json_ok(&mut stream, &serde_json::json!({ "ok": true }));
+                }
+                Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
+            }
+        }
         "/" => {
-            let _ = write_body(
-                &mut stream,
-                "200 OK",
-                "application/json",
-                "{\"service\":\"hermes-labs-bridge\",\"endpoints\":[\"/api/snapshot\",\"/api/stream\",\"/api/health\"]}",
-            );
+            let payload = serde_json::json!({
+                "service": "hermes-labs-bridge",
+                "remote_control": true,
+                "endpoints": [
+                    "/api/health",
+                    "/api/snapshot",
+                    "/api/stream",
+                    "/api/chat/history",
+                    "/api/chat/send",
+                    "/api/chat/events",
+                    "/api/chat/cancel",
+                    "/api/chat/upload",
+                    "/api/kanban/create",
+                    "/api/kanban/status",
+                    "/api/kanban/delete",
+                    "/api/cron/run",
+                    "/api/cron/toggle",
+                    "/api/process/log",
+                    "/api/process/kill"
+                ]
+            });
+            write_json_ok(&mut stream, &payload);
         }
         _ => {
             let _ = write_body(&mut stream, "404 Not Found", "text/plain", "not found");
@@ -165,7 +599,6 @@ fn stream_events(mut stream: TcpStream, max_desks: Arc<AtomicUsize>) {
         return;
     }
 
-    // Prime the connection so browsers accept the stream immediately.
     if stream.write_all(b": connected\n\n").is_err() || stream.flush().is_err() {
         return;
     }
@@ -178,7 +611,7 @@ fn stream_events(mut stream: TcpStream, max_desks: Arc<AtomicUsize>) {
         };
         let frame = format!("data: {}\n\n", payload);
         if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
-            break; // client went away (tab closed, app reloaded, phone slept)
+            break;
         }
         thread::sleep(Duration::from_millis(STREAM_INTERVAL_MS));
     }

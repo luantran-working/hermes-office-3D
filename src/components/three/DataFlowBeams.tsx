@@ -3,11 +3,13 @@ import { useFrame } from '@react-three/fiber';
 import { QuadraticBezierLine } from '@react-three/drei';
 import * as THREE from 'three';
 import { AgentFlow } from '../../types/hermes';
-import { DeskPlacement, GATEWAY_CORE_POS } from '../../utils/labLayout';
+import { CRON_STATION_POS, DeskPlacement, GATEWAY_CORE_POS } from '../../utils/labLayout';
 
 interface DataFlowBeamsProps {
   flows: AgentFlow[];
   placements: Map<string, DeskPlacement>;
+  hasActiveCron?: boolean;
+  hasActiveKanban?: boolean;
 }
 
 function FlowBeam({
@@ -86,14 +88,30 @@ function FlowBeam({
   );
 }
 
-export function DataFlowBeams({ flows, placements }: DataFlowBeamsProps) {
+export function DataFlowBeams({
+  flows,
+  placements,
+  hasActiveCron = false,
+  hasActiveKanban = false,
+}: DataFlowBeamsProps) {
   const coreVec = useMemo(
     () => new THREE.Vector3(GATEWAY_CORE_POS[0], 1.65, GATEWAY_CORE_POS[2]),
     []
   );
+  const cronVec = useMemo(
+    () => new THREE.Vector3(CRON_STATION_POS[0] - 0.3, 1.75, CRON_STATION_POS[2]),
+    []
+  );
+  const kanbanVec = useMemo(() => new THREE.Vector3(-9.25, 1.95, -1.6), []);
 
   return (
     <group>
+      {hasActiveCron && (
+        <FlowBeam start={cronVec} end={coreVec} color="#10b981" active speed={0.42} />
+      )}
+      {hasActiveKanban && (
+        <FlowBeam start={kanbanVec} end={coreVec} color="#818cf8" active speed={0.36} />
+      )}
       {flows.map((flow, idx) => {
         const fromPos =
           flow.from_id === 'gateway-core'
