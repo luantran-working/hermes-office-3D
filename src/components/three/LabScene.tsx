@@ -44,6 +44,7 @@ interface LabSceneProps {
   showPets: boolean;
   followCam?: boolean;
   weather?: 'clear' | 'rain';
+  livePositionsRef?: MutableRefObject<Map<string, THREE.Vector3>>;
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
@@ -189,13 +190,15 @@ export function LabScene({
   showPets,
   followCam = true,
   weather = 'clear',
+  livePositionsRef: externalLivePositionsRef,
   autoRotate,
   hideIdle,
   cameraPreset,
   quality = 'high',
 }: LabSceneProps) {
   const restroomOccupiedRef = useRef(false);
-  const livePositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
+  const internalLivePositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
+  const livePositionsRef = externalLivePositionsRef ?? internalLivePositionsRef;
   const lite = quality === 'lite';
   const balanced = quality === 'balanced';
   const visibleAgents = useMemo(() => {

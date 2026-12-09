@@ -25,6 +25,7 @@ export interface Translations {
   settingDrone: string;
   settingBubbles: string;
   settingPets: string;
+  settingMinimap: string;
   settingShowHud: string;
   settingHideIdle: string;
   settingMaxDesks: string;
@@ -218,6 +219,7 @@ const EN: Translations = {
   settingDrone: 'Patrol Drone',
   settingBubbles: 'All Agent Bubbles',
   settingPets: 'Lab Pets (Cat & Dog)',
+  settingMinimap: '2D Radar Minimap (M)',
   settingShowHud: 'Side HUD Panels (H)',
   settingHideIdle: 'Hide Idle Desks',
   settingMaxDesks: 'Max Workstations',
@@ -403,6 +405,7 @@ const VI: Translations = {
   settingDrone: 'Drone tuần tra',
   settingBubbles: 'Bong bóng nhân viên',
   settingPets: 'Pet Mèo & Chó 3D',
+  settingMinimap: 'Bản đồ Radar 2D (M)',
   settingShowHud: 'Hiện bảng 2 bên (H)',
   settingHideIdle: 'Ẩn bàn đang nghỉ',
   settingMaxDesks: 'Số bàn tối đa',

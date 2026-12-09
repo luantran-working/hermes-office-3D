@@ -15,6 +15,7 @@ export interface LabSettings {
   showHudPanels: boolean;
   showDrone: boolean;
   showPets: boolean;
+  showMinimap: boolean;
   followCam: boolean;
   graphicsQuality: GraphicsQualitySetting;
   desktopNotifications: boolean;
@@ -51,6 +52,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   showHudPanels: true,
   showDrone: true,
   showPets: true,
+  showMinimap: true,
   followCam: true,
   graphicsQuality: 'auto',
   desktopNotifications: false,
@@ -108,6 +110,10 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.showPets === 'boolean'
           ? parsed.showPets
           : DEFAULT_LAB_SETTINGS.showPets,
+      showMinimap:
+        typeof parsed.showMinimap === 'boolean'
+          ? parsed.showMinimap
+          : DEFAULT_LAB_SETTINGS.showMinimap,
       followCam:
         typeof parsed.followCam === 'boolean'
           ? parsed.followCam

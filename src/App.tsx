@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import * as THREE from 'three';
 import {
   Activity,
   AlertTriangle,
@@ -12,6 +13,7 @@ import {
   Camera,
   Clock,
   CloudRain,
+  Compass,
   Cpu,
   Eye,
   EyeOff,
@@ -50,6 +52,7 @@ import { ChatLaunchRequest } from './components/hud/SessionChatPanel';
 import { LaunchWorkModal } from './components/hud/LaunchWorkModal';
 import { TerminalFocusModal } from './components/hud/TerminalFocusModal';
 import { CommandPaletteModal } from './components/hud/CommandPaletteModal';
+import { Minimap2D } from './components/hud/Minimap2D';
 import { getTranslations } from './utils/i18n';
 import { formatCompactTokens } from './utils/labLayout';
 import {
@@ -138,12 +141,13 @@ export function App() {
   const [launchOpen, setLaunchOpen] = useState(false);
   const [terminalFocusAgentId, setTerminalFocusAgentId] = useState<string | null>(null);
   const [requestedTab, setRequestedTab] = useState<
-    'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs' | null
+    'inspector' | 'chat' | 'telemetry' | 'board' | 'tree' | 'stream' | 'procs' | null
   >(null);
   const [launchRequest, setLaunchRequest] = useState<ChatLaunchRequest | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const captureFnRef = useRef<(() => Promise<Blob | null>) | null>(null);
+  const livePositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
   const prevStatusMapRef = useRef<Map<string, string>>(new Map());
   const prevToolMapRef = useRef<Map<string, string | null>>(new Map());
   const prevGatewayRef = useRef<boolean | null>(null);
@@ -742,13 +746,16 @@ export function App() {
       else if (e.key.toLowerCase() === 't') {
         setSettings((prev) => ({
           ...prev,
-          theme: prev.theme === 'dark' ? 'light' : 'dark',
+          themeSchedule: 'manual',
+          theme: effectiveTheme === 'dark' ? 'light' : 'dark',
         }));
       } else if (e.code === 'Space') {
         e.preventDefault();
         setSettings((prev) => ({ ...prev, autoRotate: !prev.autoRotate }));
       } else if (e.key.toLowerCase() === 'h') {
         setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }));
+      } else if (e.key.toLowerCase() === 'm') {
+        setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }));
       } else if (e.key === 'Escape') {
         if (paletteOpen) {
           setPaletteOpen(false);
@@ -772,7 +779,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCameraPreset, toggleFullscreen, paletteOpen, settingsOpen, launchOpen, terminalFocusAgentId]);
+  }, [handleCameraPreset, toggleFullscreen, effectiveTheme, paletteOpen, settingsOpen, launchOpen, terminalFocusAgentId]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) ?? null,
@@ -940,6 +947,7 @@ export function App() {
           showPets={settings.showPets}
           followCam={settings.followCam}
           weather={settings.weatherEffect}
+          livePositionsRef={livePositionsRef}
           autoRotate={settings.autoRotate}
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
@@ -1337,6 +1345,26 @@ export function App() {
       </div>
 
       {/* Toast Notice */}
+      {settings.showMinimap && (
+        <Minimap2D
+          agents={snapshot.agents}
+          selectedAgentId={selectedAgentId}
+          livePositionsRef={livePositionsRef}
+          hideIdle={settings.hideIdle}
+          projectFilter={projectFilter}
+          maxDesks={settings.maxDesks}
+          theme={effectiveTheme}
+          lang={settings.language}
+          compact={compactViewport}
+          showHudPanels={settings.showHudPanels}
+          onSelectAgent={(id) => handleSelectAgent(id)}
+          onCameraPreset={(p) => handleCameraPreset(p)}
+          onHideMinimap={() =>
+            setSettings((prev) => ({ ...prev, showMinimap: false }))
+          }
+        />
+      )}
+
       {toast && (
         <div
           className="glass-panel mono"
@@ -1447,6 +1475,19 @@ export function App() {
                     <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
                   </span>
                   <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  className="setting-row"
+                  onClick={() =>
+                    setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }))
+                  }
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Compass size={14} color="#38bdf8" /> {tr.settingMinimap}
+                  </span>
+                  <span className={`toggle-pill ${settings.showMinimap ? 'on' : ''}`} />
                 </button>
 
                 <button
