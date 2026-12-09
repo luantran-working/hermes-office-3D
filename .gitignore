@@ -12,3 +12,4 @@ src-tauri/target/
 # Local release outputs
 release-assets/
 build-release.log
+build-debug.log
