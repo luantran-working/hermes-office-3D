@@ -57,6 +57,13 @@ jobs:
           releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Hermes Office 3D {0}', github.ref_name) || format('Hermes Office 3D build {0}', github.run_number) }}
           releaseDraft: false
           prerelease: false
+          releaseBody: |
+            Built and signed in CI. Windows installers below; `latest.json`, `*.sig` and
+            `*.nsis.zip`/installer signatures are what the in-app auto-updater consumes.
+
+            The installer is not code-signed, so SmartScreen shows "Unknown publisher" —
+            choose *More info → Run anyway*. Existing installs update themselves from
+            Settings → System → Application Updates.
           includeUpdaterJson: true
           args: --bundles nsis,msi
 

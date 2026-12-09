@@ -1,6 +1,6 @@
 [package]
 name = "hermes-office-3d"
-version = "0.1.1"
+version = "0.1.2"
 description = "Hermes Office 3D — Multi-Agent 3D Observatory for Hermes"
 authors = ["Hermes Office 3D"]
 edition = "2021"
