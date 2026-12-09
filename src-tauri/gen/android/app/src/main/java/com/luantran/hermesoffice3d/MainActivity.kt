@@ -1,4 +1,4 @@
-package com.hermeslabs.observatory
+package com.luantran.hermesoffice3d
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge

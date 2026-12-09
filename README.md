@@ -159,6 +159,8 @@ npx tauri android build --debug --apk --target aarch64
 
 See [docs/preview-tailscale.md](docs/preview-tailscale.md) for Tailscale HTTPS serving and Android setup notes.
 
+> **Config files**: real env files (`.env`, `.env.local`, `.env.production`) are gitignored. Copy [`.env.example`](.env.example) → `.env.local` and set `VITE_BRIDGE_URL` only if you want to point the app at your own bridge. Never commit a private bridge hostname or token.
+
 ---
 
 <a id="tieng-viet"></a>
@@ -232,3 +234,12 @@ npx tauri android build --debug --apk --target aarch64
 ```
 
 Xem thêm hướng dẫn kết nối qua Tailscale HTTPS và chạy APK Android tại [docs/preview-tailscale.md](docs/preview-tailscale.md).
+
+---
+
+## 📄 License
+
+Released under the [MIT License](LICENSE) © 2026 Luân Trần ([luantran-working](https://github.com/luantran-working)).
+
+Built for [Hermes Agent](https://github.com/NousResearch/hermes-agent) — not affiliated with or endorsed by Nous Research. "Hermes" refers to the agent runtime this app visualises.
+
