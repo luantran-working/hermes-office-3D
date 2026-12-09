@@ -1,4 +1,4 @@
-import { AgentNode, CronJobInfo, KanbanTask, SystemStats } from '../types/hermes';
+import { AgentNode, CronJobInfo, HostMetrics, KanbanTask, SystemStats } from '../types/hermes';
 import { getTranslations, Language } from './i18n';
 
 function fmtTokens(n: number): string {
@@ -320,7 +320,8 @@ export function drawTelemetryBoard(
   agents: AgentNode[],
   tick: number,
   theme: 'dark' | 'light',
-  lang: Language = 'en'
+  lang: Language = 'en',
+  hostMetrics?: HostMetrics
 ) {
   const tr = getTranslations(lang);
   ctx.fillStyle = theme === 'dark' ? '#050a18' : '#0b1326';
@@ -385,8 +386,19 @@ export function drawTelemetryBoard(
   ctx.fillText(
     `24h: ${fmtTokens(stats.today_tokens)}  ·  Cache: ${cacheRate.toFixed(1)}%  ·  Tools: ${stats.total_tool_calls.toLocaleString('en-US')}`,
     42,
-    194
+    182
   );
+  if (hostMetrics && hostMetrics.mem_total_mb > 0) {
+    const gbUsed = (hostMetrics.mem_used_mb / 1024).toFixed(1);
+    const gbTot = (hostMetrics.mem_total_mb / 1024).toFixed(0);
+    ctx.fillStyle = hostMetrics.cpu_percent > 85 ? '#f87171' : '#34d399';
+    ctx.font = '700 12px "Geist Mono Variable", monospace';
+    ctx.fillText(
+      `HOST CPU ${hostMetrics.cpu_percent.toFixed(1)}%  ·  RAM ${hostMetrics.mem_percent.toFixed(0)}% (${gbUsed}/${gbTot} GB)`,
+      42,
+      207
+    );
+  }
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
   ctx.fillRect(452, 78, w - 476, 145);

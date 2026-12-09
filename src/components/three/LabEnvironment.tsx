@@ -6,6 +6,7 @@ import {
   AgentNode,
   CronJobInfo,
   GatewayStatus,
+  HostMetrics,
   KanbanTask,
   SystemStats,
   ThemeMode,
@@ -20,6 +21,7 @@ import {
 
 interface LabEnvironmentProps {
   gateway: GatewayStatus;
+  hostMetrics?: HostMetrics;
   activeCount: number;
   agents: AgentNode[];
   kanbanTasks: KanbanTask[];
@@ -31,7 +33,9 @@ interface LabEnvironmentProps {
   restroomOccupiedRef?: MutableRefObject<boolean>;
   onFocusTelemetry: () => void;
   onFocusCron: () => void;
+  onFocusKanban?: () => void;
   onFocusCore?: () => void;
+  onInteractBookshelf?: () => void;
   onInteractStation?: (station: 'coffee' | 'restroom' | 'core') => void;
 }
 
@@ -198,12 +202,14 @@ function PatrolDrone() {
 
 function TelemetryWallboard({
   stats,
+  hostMetrics,
   agents,
   theme,
   lang,
   onClick,
 }: {
   stats: SystemStats;
+  hostMetrics?: HostMetrics;
   agents: AgentNode[];
   theme: ThemeMode;
   lang: Language;
@@ -224,10 +230,10 @@ function TelemetryWallboard({
   useEffect(() => {
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, tickRef.current, theme, lang);
+      drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, tickRef.current, theme, lang, hostMetrics);
       texture.needsUpdate = true;
     }
-  }, [canvas, texture, stats, agents, theme, lang]);
+  }, [canvas, texture, stats, agents, theme, lang, hostMetrics]);
 
   useFrame(({ clock }) => {
     const step = Math.floor(clock.getElapsedTime() * 2);
@@ -235,7 +241,7 @@ function TelemetryWallboard({
       tickRef.current = step;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, step, theme, lang);
+        drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, step, theme, lang, hostMetrics);
         texture.needsUpdate = true;
       }
     }
@@ -266,10 +272,12 @@ function KanbanWallboard({
   kanbanTasks,
   theme,
   lang,
+  onClick,
 }: {
   kanbanTasks: KanbanTask[];
   theme: ThemeMode;
   lang: Language;
+  onClick?: () => void;
 }) {
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
@@ -291,7 +299,14 @@ function KanbanWallboard({
   useEffect(() => () => texture.dispose(), [texture]);
 
   return (
-    <group position={[-9.42, 1.95, -1.6]} rotation={[0, Math.PI / 2, 0]}>
+    <group
+      position={[-9.42, 1.95, -1.6]}
+      rotation={[0, Math.PI / 2, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+    >
       <RoundedBox args={[3.5, 1.75, 0.09]} radius={0.04}>
         <meshStandardMaterial
           color={theme === 'dark' ? '#0f172a' : '#334155'}
@@ -860,6 +875,7 @@ function RestroomPod({
 
 export function LabEnvironment({
   gateway,
+  hostMetrics,
   activeCount,
   agents,
   kanbanTasks,
@@ -871,7 +887,9 @@ export function LabEnvironment({
   restroomOccupiedRef,
   onFocusTelemetry,
   onFocusCron,
+  onFocusKanban,
   onFocusCore,
+  onInteractBookshelf,
   onInteractStation,
 }: LabEnvironmentProps) {
   const isDark = theme === 'dark';
@@ -998,6 +1016,7 @@ export function LabEnvironment({
       {/* Live 3D Token & Telemetry Wallboard */}
       <TelemetryWallboard
         stats={stats}
+        hostMetrics={hostMetrics}
         agents={agents}
         theme={theme}
         lang={lang}
@@ -1021,7 +1040,12 @@ export function LabEnvironment({
           />
         </mesh>
       </group>
-      <KanbanWallboard kanbanTasks={kanbanTasks} theme={theme} lang={lang} />
+      <KanbanWallboard
+        kanbanTasks={kanbanTasks}
+        theme={theme}
+        lang={lang}
+        onClick={onFocusKanban}
+      />
 
       {/* Right Glass Partition */}
       <group position={[9.6, 0, 3.8]}>
@@ -1044,8 +1068,15 @@ export function LabEnvironment({
       {/* 3D Cron Dispatch Station */}
       <CronDispatchStation cronJobs={cronJobs} theme={theme} lang={lang} onClick={onFocusCron} />
 
-      {/* Technical Bookshelf on Right Side */}
-      <group position={[9.15, 0, 3.4]} rotation={[0, -Math.PI / 2, 0]}>
+      {/* Technical Bookshelf on Right Side (Clickable -> Open Knowledge/Logs) */}
+      <group
+        position={[9.15, 0, 3.4]}
+        rotation={[0, -Math.PI / 2, 0]}
+        onClick={(e) => {
+          e.stopPropagation();
+          onInteractBookshelf?.();
+        }}
+      >
         <RoundedBox args={[1.8, 1.85, 0.42]} radius={0.03} position={[0, 0.92, 0]} castShadow receiveShadow>
           <meshStandardMaterial color={isDark ? '#1e293b' : '#64748b'} roughness={0.6} />
         </RoundedBox>

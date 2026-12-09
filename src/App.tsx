@@ -10,6 +10,8 @@ import {
   Boxes,
   CalendarClock,
   Camera,
+  Clock,
+  CloudRain,
   Cpu,
   Eye,
   EyeOff,
@@ -410,14 +412,37 @@ export function App() {
     [voiceVol, settings.voiceFilter, settings.voiceURI, settings.voiceRate, IMPORTANT_SCENARIOS]
   );
 
-  // Sync Day/Night Lab Ambience smoothly with audio settings & theme
+  const [clockHour, setClockHour] = useState(() => new Date().getHours());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setClockHour(new Date().getHours());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const effectiveTheme =
+    settings.themeSchedule === 'auto_clock'
+      ? clockHour >= 6 && clockHour < 18
+        ? 'light'
+        : 'dark'
+      : settings.theme;
+
+  // Sync Day/Night Lab Ambience & Rain smoothly with audio settings & effective theme
   useEffect(() => {
     updateAmbientHum(
       settings.soundEnabled && settings.ambientSoundEnabled,
       ambientVol,
-      settings.theme
+      effectiveTheme,
+      settings.weatherEffect
     );
-  }, [settings.soundEnabled, settings.ambientSoundEnabled, ambientVol, settings.theme]);
+  }, [
+    settings.soundEnabled,
+    settings.ambientSoundEnabled,
+    ambientVol,
+    effectiveTheme,
+    settings.weatherEffect,
+  ]);
 
   // Comprehensive Sound & Diverse English Voice announcements across all live events
   useEffect(() => {
@@ -867,14 +892,14 @@ export function App() {
   return (
     <div
       className={`app-shell ${compactViewport ? 'compact' : ''}`}
-      data-theme={settings.theme}
+      data-theme={effectiveTheme}
       data-mode={dataMode}
     >
       {/* Fullscreen 3D Lab Viewport */}
       <div className="canvas-layer">
         <LabScene
           snapshot={snapshot}
-          theme={settings.theme}
+          theme={effectiveTheme}
           lang={settings.language}
           selectedAgentId={selectedAgentId}
           projectFilter={projectFilter}
@@ -882,7 +907,14 @@ export function App() {
           onInspectTerminal={(id) => setTerminalFocusAgentId(id)}
           onFocusTelemetry={() => handleCameraPreset('telemetry')}
           onFocusCron={() => handleCameraPreset('cron')}
+          onFocusKanban={() => handleCameraPreset('kanban')}
           onFocusCore={() => handleCameraPreset('core')}
+          onInteractBookshelf={() => {
+            setSettings((prev) => ({ ...prev, showHudPanels: true }));
+            if (compactViewport) setMobileSheetTab('inspector');
+            setRequestedTab('stream');
+            showToast('Logs & Knowledge Inspector');
+          }}
           onInteractSfx={(kind) => {
             playInteractionSfx(kind, alertVol > 0.01 ? alertVol : settings.soundEnabled ? 0.55 : 0);
             if (kind === 'cat') sayVoice('pet_cat', {}, 2, { chatterCooldownMs: 5000 });
@@ -907,6 +939,7 @@ export function App() {
           showDrone={settings.showDrone}
           showPets={settings.showPets}
           followCam={settings.followCam}
+          weather={settings.weatherEffect}
           autoRotate={settings.autoRotate}
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
@@ -1069,12 +1102,13 @@ export function App() {
               onClick={() =>
                 setSettings((prev) => ({
                   ...prev,
-                  theme: prev.theme === 'dark' ? 'light' : 'dark',
+                  themeSchedule: 'manual',
+                  theme: effectiveTheme === 'dark' ? 'light' : 'dark',
                 }))
               }
-              title={settings.theme === 'dark' ? tr.tipThemeLight : tr.tipThemeDark}
+              title={effectiveTheme === 'dark' ? tr.tipThemeLight : tr.tipThemeDark}
             >
-              {settings.theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+              {effectiveTheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
             </button>
 
             <button
@@ -1175,6 +1209,8 @@ export function App() {
                     kanbanTasks={snapshot.kanban_tasks}
                     cronJobs={snapshot.cron_jobs}
                     stats={snapshot.stats}
+                    hostMetrics={snapshot.host_metrics}
+                    delegations={snapshot.delegations}
                     lang={settings.language}
                     dataMode={dataMode}
                     tokensPerSec={tokensPerSec}
@@ -1186,9 +1222,12 @@ export function App() {
                       setSelectedAgentId(null);
                       handleCameraPreset('overview');
                     }}
+                    onSelectAgent={(id) => handleSelectAgent(id)}
                     onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
                     onFocusCronStation={() => handleCameraPreset('cron')}
+                    onFocusKanbanBoard={() => handleCameraPreset('kanban')}
                     onRefresh={handleRefresh}
+                    onToast={showToast}
                     commandsAvailable={commandsAvailable}
                   />
                 )}
@@ -1226,6 +1265,8 @@ export function App() {
                   kanbanTasks={snapshot.kanban_tasks}
                   cronJobs={snapshot.cron_jobs}
                   stats={snapshot.stats}
+                  hostMetrics={snapshot.host_metrics}
+                  delegations={snapshot.delegations}
                   lang={settings.language}
                   dataMode={dataMode}
                   tokensPerSec={tokensPerSec}
@@ -1237,9 +1278,12 @@ export function App() {
                     setSelectedAgentId(null);
                     handleCameraPreset('overview');
                   }}
+                  onSelectAgent={(id) => handleSelectAgent(id)}
                   onFocusTelemetryBoard={() => handleCameraPreset('telemetry')}
                   onFocusCronStation={() => handleCameraPreset('cron')}
+                  onFocusKanbanBoard={() => handleCameraPreset('kanban')}
                   onRefresh={handleRefresh}
+                  onToast={showToast}
                   commandsAvailable={commandsAvailable}
                 />
               </div>
@@ -1279,6 +1323,11 @@ export function App() {
                 </span>
               )}
             </span>
+            {snapshot.host_metrics && snapshot.host_metrics.mem_total_mb > 0 && (
+              <span className="stat-item mono" style={{ color: snapshot.host_metrics.cpu_percent > 85 ? '#ef4444' : '#38bdf8' }}>
+                CPU {snapshot.host_metrics.cpu_percent.toFixed(0)}% · RAM {snapshot.host_metrics.mem_percent.toFixed(0)}%
+              </span>
+            )}
           </div>
 
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
@@ -1467,6 +1516,62 @@ export function App() {
                   </span>
                   <span className={`toggle-pill ${settings.fullscreen ? 'on' : ''}`} />
                 </button>
+
+                <div className="setting-row" style={{ cursor: 'default' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Clock size={14} color="#38bdf8" /> {tr.settingThemeSchedule}
+                  </span>
+                  <div className="segmented-group">
+                    <button
+                      type="button"
+                      className={`seg-btn ${settings.themeSchedule === 'manual' ? 'active' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                      onClick={() =>
+                        setSettings((prev) => ({ ...prev, themeSchedule: 'manual' }))
+                      }
+                    >
+                      {tr.scheduleManual}
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn ${settings.themeSchedule === 'auto_clock' ? 'active' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                      onClick={() =>
+                        setSettings((prev) => ({ ...prev, themeSchedule: 'auto_clock' }))
+                      }
+                    >
+                      {tr.scheduleAutoClock}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="setting-row" style={{ cursor: 'default' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <CloudRain size={14} color="#38bdf8" /> {tr.settingWeather}
+                  </span>
+                  <div className="segmented-group">
+                    <button
+                      type="button"
+                      className={`seg-btn ${settings.weatherEffect === 'clear' ? 'active' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                      onClick={() =>
+                        setSettings((prev) => ({ ...prev, weatherEffect: 'clear' }))
+                      }
+                    >
+                      {tr.weatherClear}
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn ${settings.weatherEffect === 'rain' ? 'active' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                      onClick={() =>
+                        setSettings((prev) => ({ ...prev, weatherEffect: 'rain' }))
+                      }
+                    >
+                      {tr.weatherRain}
+                    </button>
+                  </div>
+                </div>
 
                 <div className="setting-row" style={{ cursor: 'default' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

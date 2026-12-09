@@ -56,6 +56,12 @@ export interface Translations {
   mobileTabRoster: string;
   mobileTabInspector: string;
   cronRunNow: string;
+  settingThemeSchedule: string;
+  scheduleManual: string;
+  scheduleAutoClock: string;
+  settingWeather: string;
+  weatherClear: string;
+  weatherRain: string;
   tabSettingsGeneral: string;
   tabSettingsAudio: string;
   tabSettingsSystem: string;
@@ -243,6 +249,12 @@ const EN: Translations = {
   mobileTabRoster: 'Roster',
   mobileTabInspector: 'Details & Chat',
   cronRunNow: 'Run Now',
+  settingThemeSchedule: 'Day/Night Mode',
+  scheduleManual: 'Manual',
+  scheduleAutoClock: 'Auto Clock',
+  settingWeather: 'Outdoor Weather',
+  weatherClear: 'Clear Sky',
+  weatherRain: 'Light Rain',
   tabSettingsGeneral: 'Display & 3D',
   tabSettingsAudio: 'Audio & Voice',
   tabSettingsSystem: 'System',
@@ -422,6 +434,12 @@ const VI: Translations = {
   mobileTabRoster: 'Nhân viên',
   mobileTabInspector: 'Chi tiết & Chat',
   cronRunNow: 'Chạy ngay',
+  settingThemeSchedule: 'Chế độ Ngày / Đêm',
+  scheduleManual: 'Thủ công',
+  scheduleAutoClock: 'Theo giờ thật',
+  settingWeather: 'Thời tiết ngoài sân',
+  weatherClear: 'Quang đãng',
+  weatherRain: 'Mưa nhẹ',
   tabSettingsGeneral: 'Hiển thị 3D',
   tabSettingsAudio: 'Âm thanh',
   tabSettingsSystem: 'Hệ thống',

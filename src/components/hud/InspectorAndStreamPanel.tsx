@@ -8,7 +8,9 @@ import {
   Check,
   Cpu,
   DollarSign,
+  Download,
   FolderOpen,
+  GitBranch,
   Layers,
   MessageCircle,
   Pause,
@@ -21,7 +23,9 @@ import {
 import {
   AgentNode,
   CronJobInfo,
+  DelegationInfo,
   ErrorAlert,
+  HostMetrics,
   KanbanTask,
   LiveLogEvent,
   ProcessInfo,
@@ -35,6 +39,7 @@ import {
   apiTriggerCronJob,
   apiUpdateKanbanStatus,
 } from '../../utils/hermesApi';
+import { exportAgentMarkdownReport } from '../../utils/exportSessionReport';
 import type { DataMode } from '../../utils/snapshotSource';
 import { getTranslations, Language } from '../../utils/i18n';
 import {
@@ -67,17 +72,22 @@ interface InspectorAndStreamPanelProps {
   kanbanTasks: KanbanTask[];
   cronJobs: CronJobInfo[];
   stats: SystemStats;
+  hostMetrics?: HostMetrics;
+  delegations?: DelegationInfo[];
   lang: Language;
   dataMode?: DataMode;
   tokensPerSec?: number;
-  requestedTab?: 'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs' | null;
+  requestedTab?: 'inspector' | 'chat' | 'telemetry' | 'board' | 'tree' | 'stream' | 'procs' | null;
   launchRequest?: ChatLaunchRequest | null;
   onConsumeRequestedTab?: () => void;
   onConsumeLaunchRequest?: () => void;
   onClearSelection: () => void;
+  onSelectAgent?: (id: string) => void;
   onFocusTelemetryBoard: () => void;
   onFocusCronStation: () => void;
+  onFocusKanbanBoard?: () => void;
   onRefresh: () => void;
+  onToast?: (msg: string) => void;
   commandsAvailable?: boolean;
 }
 
@@ -90,6 +100,8 @@ export function InspectorAndStreamPanel({
   kanbanTasks,
   cronJobs,
   stats,
+  hostMetrics,
+  delegations = [],
   lang,
   dataMode = 'tauri',
   tokensPerSec = 0,
@@ -98,12 +110,15 @@ export function InspectorAndStreamPanel({
   onConsumeRequestedTab,
   onConsumeLaunchRequest,
   onClearSelection,
+  onSelectAgent,
   onFocusTelemetryBoard,
   onFocusCronStation,
+  onFocusKanbanBoard,
   onRefresh,
+  onToast,
   commandsAvailable = true,
 }: InspectorAndStreamPanelProps) {
-  const [tab, setTab] = useState<'inspector' | 'chat' | 'telemetry' | 'board' | 'stream' | 'procs'>('telemetry');
+  const [tab, setTab] = useState<'inspector' | 'chat' | 'telemetry' | 'board' | 'tree' | 'stream' | 'procs'>('telemetry');
   const [rateHistory, setRateHistory] = useState<number[]>(() => Array(24).fill(0));
 
   useEffect(() => {
@@ -217,6 +232,33 @@ export function InspectorAndStreamPanel({
       .catch((e) => setActionMsg(`Kanban delete error: ${String(e)}`));
   };
 
+  const handleExportReport = (agent: AgentNode) => {
+    exportAgentMarkdownReport(agent, dataMode)
+      .then((saved) => {
+        const msg = `Exported: ${saved}`;
+        setActionMsg(msg);
+        onToast?.(msg);
+      })
+      .catch((e) => setActionMsg(`Export error: ${String(e)}`));
+  };
+
+  // Build parent -> sub-agents hierarchy for Delegation Tree tab
+  const treeHierarchy = useMemo(() => {
+    const byId = new Map(agents.map((a) => [a.id, a]));
+    const childrenMap = new Map<string, AgentNode[]>();
+    const roots: AgentNode[] = [];
+    for (const ag of agents) {
+      if (ag.parent_session_id && byId.has(ag.parent_session_id)) {
+        const list = childrenMap.get(ag.parent_session_id) ?? [];
+        list.push(ag);
+        childrenMap.set(ag.parent_session_id, list);
+      } else {
+        roots.push(ag);
+      }
+    }
+    return { roots, childrenMap };
+  }, [agents]);
+
   return (
     <div
       className="glass-panel"
@@ -268,6 +310,15 @@ export function InspectorAndStreamPanel({
             onClick={() => setTab('board')}
           >
             <CalendarClock size={11} /> {tr.tabBoard}
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${activeTab === 'tree' ? 'active' : ''}`}
+            style={{ padding: '4px 6px', fontSize: '10.5px', textTransform: 'none' }}
+            onClick={() => setTab('tree')}
+            title="Multi-Agent Delegation Tree"
+          >
+            <GitBranch size={11} /> Tree
           </button>
           <button
             type="button"
@@ -384,6 +435,14 @@ export function InspectorAndStreamPanel({
                     <FolderOpen size={12} color="#38bdf8" /> {tr.openWorkingDir}
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ fontSize: '11px', padding: '4px 8px' }}
+                  onClick={() => handleExportReport(selectedAgent)}
+                >
+                  <Download size={12} color="#10b981" /> Export .md
+                </button>
               </div>
             </div>
 
@@ -608,6 +667,20 @@ export function InspectorAndStreamPanel({
               })()}
             </div>
 
+            {hostMetrics && hostMetrics.mem_total_mb > 0 && (
+              <div className="event-row" style={{ padding: '8px 12px', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', marginBottom: '4px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>HOST CPU / RAM</span>
+                  <span className="mono" style={{ fontWeight: 700, color: hostMetrics.cpu_percent > 85 ? '#ef4444' : '#10b981' }}>
+                    {hostMetrics.cpu_percent.toFixed(1)}% CPU · {hostMetrics.mem_percent.toFixed(0)}% RAM
+                  </span>
+                </div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }} className="mono">
+                  {(hostMetrics.mem_used_mb / 1024).toFixed(1)} GB / {(hostMetrics.mem_total_mb / 1024).toFixed(1)} GB Physical Memory
+                </div>
+              </div>
+            )}
+
             <div
               style={{
                 display: 'grid',
@@ -745,8 +818,20 @@ export function InspectorAndStreamPanel({
               ))
             )}
 
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', margin: '12px 0 6px' }}>
-              {tr.kanbanTasks(kanbanTasks.length)}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '12px 0 6px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8' }}>
+                {tr.kanbanTasks(kanbanTasks.length)}
+              </span>
+              {onFocusKanbanBoard && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '2px 7px', fontSize: '10px' }}
+                  onClick={onFocusKanbanBoard}
+                >
+                  {tr.zoom3dBoard}
+                </button>
+              )}
             </div>
             {kanbanTasks.length === 0 ? (
               <div className="event-row" style={{ color: 'var(--text-muted)' }}>{tr.noKanbanTasks}</div>
@@ -813,6 +898,98 @@ export function InspectorAndStreamPanel({
                   )}
                 </div>
               ))
+            )}
+          </div>
+        ) : activeTab === 'tree' ? (
+          <div>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <GitBranch size={12} /> Multi-Agent Hierarchy ({agents.length})
+            </div>
+            {treeHierarchy.roots.length === 0 ? (
+              <div className="event-row" style={{ color: 'var(--text-muted)' }}>{tr.noMatchingAgents}</div>
+            ) : (
+              treeHierarchy.roots.map((root) => {
+                const kids = treeHierarchy.childrenMap.get(root.id) ?? [];
+                const rMeta = getStatusMeta(root.status, lang);
+                return (
+                  <div key={root.id} style={{ marginBottom: '8px' }}>
+                    <div
+                      className="event-row"
+                      style={{
+                        cursor: 'pointer',
+                        marginBottom: kids.length > 0 ? '4px' : 0,
+                        borderColor: selectedAgent?.id === root.id ? '#38bdf8' : undefined,
+                      }}
+                      onClick={() => onSelectAgent?.(root.id)}
+                    >
+                      <div className="event-row-head">
+                        <span style={{ fontWeight: 700, fontSize: '12px' }}>{root.name}</span>
+                        <span className="mono" style={{ fontSize: '10px', color: rMeta.color }}>
+                          {rMeta.label} · {formatCompactTokens(root.input_tokens + root.output_tokens)}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        {root.title}
+                      </div>
+                      {root.active_processes.map((p) => (
+                        <div key={p.session_id} className="mono" style={{ fontSize: '9.5px', color: '#10b981', marginTop: '3px' }}>
+                          ↳ PID {p.pid}: {p.command.slice(0, 42)}
+                        </div>
+                      ))}
+                    </div>
+
+                    {kids.length > 0 && (
+                      <div style={{ marginLeft: '12px', paddingLeft: '8px', borderLeft: '2px solid rgba(56, 189, 248, 0.35)' }}>
+                        {kids.map((child) => {
+                          const cMeta = getStatusMeta(child.status, lang);
+                          return (
+                            <div
+                              key={child.id}
+                              className="event-row"
+                              style={{
+                                cursor: 'pointer',
+                                borderColor: selectedAgent?.id === child.id ? '#38bdf8' : undefined,
+                              }}
+                              onClick={() => onSelectAgent?.(child.id)}
+                            >
+                              <div className="event-row-head">
+                                <span style={{ fontWeight: 600, fontSize: '11.5px' }}>
+                                  ↳ {child.name}
+                                </span>
+                                <span className="mono" style={{ fontSize: '10px', color: cMeta.color }}>
+                                  {cMeta.label}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                                {child.title}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+
+            {delegations.length > 0 && (
+              <>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#f59e0b', margin: '10px 0 6px' }}>
+                  Delegations ({delegations.length})
+                </div>
+                {delegations.slice(0, 8).map((del) => (
+                  <div key={del.delegation_id} className="event-row">
+                    <div className="event-row-head">
+                      <span className="mono" style={{ color: '#f59e0b', fontSize: '10px' }}>
+                        {del.state.toUpperCase()}
+                      </span>
+                      <span>{formatRelativeTime(del.dispatched_at, lang)}</span>
+                    </div>
+                    <div style={{ fontSize: '11px' }}>{del.summary || del.delegation_id}</div>
+                  </div>
+                ))}
+              </>
             )}
           </div>
         ) : activeTab === 'procs' ? (

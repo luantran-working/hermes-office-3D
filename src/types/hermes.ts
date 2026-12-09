@@ -146,10 +146,18 @@ export interface ProjectInfo {
   primary_path: string | null;
 }
 
+export interface HostMetrics {
+  cpu_percent: number;
+  mem_used_mb: number;
+  mem_total_mb: number;
+  mem_percent: number;
+}
+
 export interface LabSnapshot {
   hermes_home: string;
   hermes_found: boolean;
   gateway: GatewayStatus;
+  host_metrics?: HostMetrics;
   agents: AgentNode[];
   flows: AgentFlow[];
   processes: ProcessInfo[];
@@ -163,7 +171,7 @@ export interface LabSnapshot {
   collected_at: number;
 }
 
-export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'cron' | 'focus';
+export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'cron' | 'kanban' | 'focus';
 export type ThemeMode = 'dark' | 'light';
 
 export interface ChatMessageItem {

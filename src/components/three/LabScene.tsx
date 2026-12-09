@@ -33,7 +33,9 @@ interface LabSceneProps {
   onInspectTerminal: (id: string) => void;
   onFocusTelemetry: () => void;
   onFocusCron: () => void;
+  onFocusKanban?: () => void;
   onFocusCore?: () => void;
+  onInteractBookshelf?: () => void;
   onInteractSfx?: (kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core') => void;
   onAgentBreak?: (kind: 'coffee' | 'restroom', agent: AgentNode) => void;
   onRegisterCapture?: (fn: () => Promise<Blob | null>) => void;
@@ -41,6 +43,7 @@ interface LabSceneProps {
   showDrone: boolean;
   showPets: boolean;
   followCam?: boolean;
+  weather?: 'clear' | 'rain';
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
@@ -86,6 +89,9 @@ function CameraRig({
     } else if (preset === 'cron') {
       desiredPos.current.set(4.6, 2.4, -2.5);
       desiredTarget.current.set(CRON_STATION_POS[0], 1.6, CRON_STATION_POS[2]);
+    } else if (preset === 'kanban') {
+      desiredPos.current.set(-4.3, 2.25, -1.6);
+      desiredTarget.current.set(-9.42, 1.95, -1.6);
     } else if (preset === 'focus' && selectedPlacement) {
       const livePos =
         followCam && selectedAgentId ? livePositionsRef.current.get(selectedAgentId) : undefined;
@@ -172,7 +178,9 @@ export function LabScene({
   onInspectTerminal,
   onFocusTelemetry,
   onFocusCron,
+  onFocusKanban,
   onFocusCore,
+  onInteractBookshelf,
   onInteractSfx,
   onAgentBreak,
   onRegisterCapture,
@@ -180,6 +188,7 @@ export function LabScene({
   showDrone,
   showPets,
   followCam = true,
+  weather = 'clear',
   autoRotate,
   hideIdle,
   cameraPreset,
@@ -289,10 +298,11 @@ export function LabScene({
         autoRotate={autoRotate}
       />
 
-      <OutdoorEnvironment theme={theme} />
+      <OutdoorEnvironment theme={theme} weather={weather} />
 
       <LabEnvironment
         gateway={snapshot.gateway}
+        hostMetrics={snapshot.host_metrics}
         activeCount={activeCount}
         agents={snapshot.agents}
         kanbanTasks={snapshot.kanban_tasks}
@@ -304,7 +314,9 @@ export function LabScene({
         restroomOccupiedRef={restroomOccupiedRef}
         onFocusTelemetry={onFocusTelemetry}
         onFocusCron={onFocusCron}
+        onFocusKanban={onFocusKanban}
         onFocusCore={onFocusCore}
+        onInteractBookshelf={onInteractBookshelf}
         onInteractStation={(st) => onInteractSfx?.(st)}
       />
 

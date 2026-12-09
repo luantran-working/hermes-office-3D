@@ -7,6 +7,8 @@ let ambientFilter: BiquadFilterNode | null = null;
 let ambientOsc1: OscillatorNode | null = null;
 let ambientOsc2: OscillatorNode | null = null;
 let ambientLfo: OscillatorNode | null = null;
+let rainNoiseGain: GainNode | null = null;
+let rainNoiseSource: AudioBufferSourceNode | null = null;
 let birdTimerId: number | null = null;
 
 // Cooldowns so simultaneous agents do not distort or flood audio
@@ -403,7 +405,8 @@ function playGardenBirdChirp(volume: number): void {
 export function updateAmbientHum(
   enabled: boolean,
   volume: number,
-  theme: 'dark' | 'light' = 'dark'
+  theme: 'dark' | 'light' = 'dark',
+  weather: 'clear' | 'rain' = 'clear'
 ): void {
   try {
     const ctx = getAudioContext();
@@ -412,6 +415,9 @@ export function updateAmbientHum(
     if (!enabled || volume <= 0.005) {
       if (ambientGain) {
         ambientGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2);
+      }
+      if (rainNoiseGain) {
+        rainNoiseGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2);
       }
       if (birdTimerId !== null) {
         window.clearInterval(birdTimerId);
@@ -472,8 +478,38 @@ export function updateAmbientHum(
         : Math.min(0.045, 0.038 * volume);
     ambientGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.25);
 
-    // Periodic gentle garden bird chirps in Light/Day mode
-    if (theme === 'light') {
+    // Gentle filtered rain patter loop when outdoor rain is active
+    if (weather === 'rain') {
+      if (!rainNoiseGain) {
+        rainNoiseGain = ctx.createGain();
+        rainNoiseGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        const rainFilter = ctx.createBiquadFilter();
+        rainFilter.type = 'bandpass';
+        rainFilter.frequency.setValueAtTime(1350, ctx.currentTime);
+        rainFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+
+        // Build a 1.5s seamless noise loop for rain
+        const rainLen = Math.floor(ctx.sampleRate * 1.5);
+        const rainBuf = ctx.createBuffer(1, rainLen, ctx.sampleRate);
+        const data = rainBuf.getChannelData(0);
+        for (let i = 0; i < rainLen; i++) {
+          data[i] = (Math.random() * 2 - 1) * 0.65;
+        }
+        rainNoiseSource = ctx.createBufferSource();
+        rainNoiseSource.buffer = rainBuf;
+        rainNoiseSource.loop = true;
+        rainNoiseSource.connect(rainFilter);
+        rainFilter.connect(rainNoiseGain);
+        rainNoiseGain.connect(ctx.destination);
+        rainNoiseSource.start();
+      }
+      rainNoiseGain.gain.setTargetAtTime(Math.min(0.035, 0.03 * volume), ctx.currentTime, 0.35);
+    } else if (rainNoiseGain) {
+      rainNoiseGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3);
+    }
+
+    // Periodic gentle garden bird chirps in Light/Clear Day mode
+    if (theme === 'light' && weather === 'clear') {
       if (birdTimerId === null) {
         birdTimerId = window.setInterval(() => {
           if (Math.random() < 0.72) {

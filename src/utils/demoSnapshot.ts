@@ -495,6 +495,12 @@ export function buildDemoSnapshot(maxDesks = 12): LabSnapshot {
         { name: 'local', state: 'ready' },
       ],
     },
+    host_metrics: {
+      cpu_percent: 24.6,
+      mem_used_mb: 14_280,
+      mem_total_mb: 32_768,
+      mem_percent: 43.6,
+    },
     agents,
     flows,
     processes: seedProcesses(now),
@@ -550,6 +556,12 @@ export function advanceDemoSnapshot(prev: LabSnapshot): LabSnapshot {
     agents,
     events,
     stats,
+    host_metrics: {
+      cpu_percent: Number((18 + Math.random() * 24).toFixed(1)),
+      mem_used_mb: 14_100 + Math.round(Math.random() * 650),
+      mem_total_mb: 32_768,
+      mem_percent: Number((43.2 + Math.random() * 2.1).toFixed(1)),
+    },
     gateway: {
       ...prev.gateway,
       active_agents: agents.filter(

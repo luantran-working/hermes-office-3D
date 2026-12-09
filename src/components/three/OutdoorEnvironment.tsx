@@ -6,6 +6,53 @@ import { ThemeMode } from '../../types/hermes';
 
 interface OutdoorEnvironmentProps {
   theme: ThemeMode;
+  weather?: 'clear' | 'rain';
+}
+
+function OutdoorRain({ isDark }: { isDark: boolean }) {
+  const drops = useMemo(
+    () =>
+      Array.from({ length: 160 }, (_, i) => ({
+        x: ((i * 73) % 44) - 22,
+        y: (i * 19) % 14,
+        z: ((i * 59) % 34) - 14,
+        speed: 11 + (i % 5) * 1.8,
+      })),
+    []
+  );
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useFrame(({ clock }) => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const t = clock.getElapsedTime();
+    drops.forEach((d, idx) => {
+      // Keep rain outside the lab roof footprint ([-10..10], [-7.5..15.5])
+      let rx = d.x;
+      let rz = d.z;
+      if (Math.abs(rx) < 10.3 && rz > -7.5 && rz < 15.8) {
+        rx = rx < 0 ? -11.4 - (idx % 6) : 11.4 + (idx % 6);
+      }
+      const ry = 14 - ((d.y + t * d.speed) % 14);
+      dummy.position.set(rx + (14 - ry) * 0.04, ry, rz);
+      dummy.rotation.set(0, 0, -0.06);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, drops.length]}>
+      <boxGeometry args={[0.02, 0.45, 0.02]} />
+      <meshBasicMaterial
+        color={isDark ? '#7dd3fc' : '#bae6fd'}
+        transparent
+        opacity={isDark ? 0.48 : 0.62}
+      />
+    </instancedMesh>
+  );
 }
 
 function PineTree({
@@ -324,7 +371,7 @@ function CitySkyline({ isDark }: { isDark: boolean }) {
   );
 }
 
-export function OutdoorEnvironment({ theme }: OutdoorEnvironmentProps) {
+export function OutdoorEnvironment({ theme, weather = 'clear' }: OutdoorEnvironmentProps) {
   const isDark = theme === 'dark';
 
   const lawnColor = isDark ? '#0c1c16' : '#65a864';
@@ -483,6 +530,9 @@ export function OutdoorEnvironment({ theme }: OutdoorEnvironmentProps) {
 
       {/* Distant Modern City / Tech Campus Skyline */}
       <CitySkyline isDark={isDark} />
+
+      {/* Live 3D Outdoor Rain Effect */}
+      {weather === 'rain' && <OutdoorRain isDark={isDark} />}
     </group>
   );
 }

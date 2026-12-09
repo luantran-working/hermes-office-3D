@@ -174,10 +174,19 @@ pub struct SystemStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostMetrics {
+    pub cpu_percent: f32,
+    pub mem_used_mb: u64,
+    pub mem_total_mb: u64,
+    pub mem_percent: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LabSnapshot {
     pub hermes_home: String,
     pub hermes_found: bool,
     pub gateway: GatewayStatus,
+    pub host_metrics: HostMetrics,
     pub agents: Vec<AgentNode>,
     pub flows: Vec<AgentFlow>,
     pub processes: Vec<ProcessInfo>,
@@ -963,6 +972,140 @@ fn infer_agent_project(
     (None, None)
 }
 
+static PREV_CPU_TIMES: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+fn collect_host_metrics() -> HostMetrics {
+    #[repr(C)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[repr(C)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+    extern "system" {
+        fn GlobalMemoryStatusEx(lpBuffer: *mut MemoryStatusEx) -> i32;
+        fn GetSystemTimes(
+            lpIdleTime: *mut FileTime,
+            lpKernelTime: *mut FileTime,
+            lpUserTime: *mut FileTime,
+        ) -> i32;
+    }
+
+    let mut mem_used_mb = 0u64;
+    let mut mem_total_mb = 0u64;
+    let mut mem_percent = 0.0f32;
+    unsafe {
+        let mut ms = std::mem::zeroed::<MemoryStatusEx>();
+        ms.dw_length = std::mem::size_of::<MemoryStatusEx>() as u32;
+        if GlobalMemoryStatusEx(&mut ms) != 0 && ms.ull_total_phys > 0 {
+            mem_total_mb = ms.ull_total_phys / (1024 * 1024);
+            let used_bytes = ms.ull_total_phys.saturating_sub(ms.ull_avail_phys);
+            mem_used_mb = used_bytes / (1024 * 1024);
+            mem_percent = ((used_bytes as f64 / ms.ull_total_phys as f64) * 100.0) as f32;
+        }
+    }
+
+    let mut cpu_percent = 0.0f32;
+    unsafe {
+        let mut idle = FileTime { low: 0, high: 0 };
+        let mut kernel = FileTime { low: 0, high: 0 };
+        let mut user = FileTime { low: 0, high: 0 };
+        if GetSystemTimes(&mut idle, &mut kernel, &mut user) != 0 {
+            let to_u64 = |f: FileTime| ((f.high as u64) << 32) | (f.low as u64);
+            let idle_t = to_u64(idle);
+            let total_t = to_u64(kernel).saturating_add(to_u64(user));
+            if let Ok(mut guard) = PREV_CPU_TIMES.lock() {
+                if let Some((prev_idle, prev_total)) = *guard {
+                    let d_total = total_t.saturating_sub(prev_total);
+                    let d_idle = idle_t.saturating_sub(prev_idle);
+                    if d_total > 0 {
+                        let busy = d_total.saturating_sub(d_idle) as f64;
+                        cpu_percent = ((busy / d_total as f64) * 100.0).clamp(0.0, 100.0) as f32;
+                    }
+                }
+                *guard = Some((idle_t, total_t));
+            }
+        }
+    }
+
+    HostMetrics {
+        cpu_percent: (cpu_percent * 10.0).round() / 10.0,
+        mem_used_mb,
+        mem_total_mb,
+        mem_percent: (mem_percent * 10.0).round() / 10.0,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn collect_host_metrics() -> HostMetrics {
+    let mut mem_total_mb = 0u64;
+    let mut mem_avail_mb = 0u64;
+    if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
+        for line in meminfo.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                if let Some(kb) = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+                    mem_total_mb = kb / 1024;
+                }
+            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                if let Some(kb) = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+                    mem_avail_mb = kb / 1024;
+                }
+            }
+        }
+    }
+    let mem_used_mb = mem_total_mb.saturating_sub(mem_avail_mb);
+    let mem_percent = if mem_total_mb > 0 {
+        ((mem_used_mb as f64 / mem_total_mb as f64) * 100.0) as f32
+    } else {
+        0.0
+    };
+
+    let mut cpu_percent = 0.0f32;
+    if let Ok(stat) = fs::read_to_string("/proc/stat") {
+        if let Some(cpu_line) = stat.lines().next() {
+            let nums: Vec<u64> = cpu_line
+                .split_whitespace()
+                .skip(1)
+                .filter_map(|s| s.parse::<u64>().ok())
+                .collect();
+            if nums.len() >= 4 {
+                let idle = nums[3] + nums.get(4).copied().unwrap_or(0);
+                let total: u64 = nums.iter().sum();
+                if let Ok(mut guard) = PREV_CPU_TIMES.lock() {
+                    if let Some((prev_idle, prev_total)) = *guard {
+                        let d_total = total.saturating_sub(prev_total);
+                        let d_idle = idle.saturating_sub(prev_idle);
+                        if d_total > 0 {
+                            cpu_percent =
+                                ((d_total.saturating_sub(d_idle) as f64 / d_total as f64) * 100.0)
+                                    .clamp(0.0, 100.0) as f32;
+                        }
+                    }
+                    *guard = Some((idle, total));
+                }
+            }
+        }
+    }
+
+    HostMetrics {
+        cpu_percent: (cpu_percent * 10.0).round() / 10.0,
+        mem_used_mb,
+        mem_total_mb,
+        mem_percent: (mem_percent * 10.0).round() / 10.0,
+    }
+}
+
 pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
     let desk_limit = max_desks.clamp(4, 24) as i64;
     let home = resolve_hermes_home();
@@ -970,6 +1113,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
     let now = now_unix_secs();
 
     let gateway = read_gateway_status(&home);
+    let host_metrics = collect_host_metrics();
     let processes = read_processes(&home);
     let (events, latest_logs, turn_tokens_by_session) = parse_agent_logs(&home);
     let (errors, error_by_session) = parse_error_logs(&home);
@@ -982,6 +1126,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             hermes_home: home.to_string_lossy().to_string(),
             hermes_found: false,
             gateway,
+            host_metrics,
             agents: Vec::new(),
             flows: Vec::new(),
             processes,
@@ -1002,6 +1147,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             hermes_home: home.to_string_lossy().to_string(),
             hermes_found: false,
             gateway,
+            host_metrics,
             agents: Vec::new(),
             flows: Vec::new(),
             processes,
@@ -1352,6 +1498,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
         hermes_home: home.to_string_lossy().to_string(),
         hermes_found: true,
         gateway,
+        host_metrics,
         agents,
         flows,
         processes,
@@ -1975,6 +2122,33 @@ pub fn save_lab_screenshot_png(bytes: &[u8]) -> Result<String, String> {
         .unwrap_or(0);
     let dest = base_dir.join(format!("hermes-lab-{}.png", ms));
     fs::write(&dest, bytes).map_err(|e| format!("Failed to save screenshot: {}", e))?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+pub fn save_session_report_md(file_name: &str, content: &str) -> Result<String, String> {
+    let base_dir = if let Ok(profile) = std::env::var("USERPROFILE") {
+        PathBuf::from(profile).join("Documents").join("HermesLabs")
+    } else {
+        resolve_hermes_home().join("cache").join("reports")
+    };
+    fs::create_dir_all(&base_dir)
+        .map_err(|e| format!("Failed to create reports directory: {}", e))?;
+
+    let safe_name: String = Path::new(file_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("session-report.md")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let dest = base_dir.join(safe_name);
+    fs::write(&dest, content.as_bytes()).map_err(|e| format!("Failed to write report: {}", e))?;
     Ok(dest.to_string_lossy().to_string())
 }
 

@@ -5,9 +5,10 @@ mod bridge;
 use hermes::{
     cancel_chat_run, collect_snapshot, create_kanban_task_entry, delete_kanban_task_entry,
     kill_tracked_process, open_local_directory, read_process_output_log,
-    read_session_chat_history, resolve_hermes_home, save_lab_screenshot_png, spawn_session_chat,
-    stage_attachment_file, toggle_cron_job_entry, trigger_cron_job_entry,
-    update_kanban_task_status_entry, ChatMessageItem, LabSnapshot, SharedChatEvents,
+    read_session_chat_history, resolve_hermes_home, save_lab_screenshot_png,
+    save_session_report_md, spawn_session_chat, stage_attachment_file, toggle_cron_job_entry,
+    trigger_cron_job_entry, update_kanban_task_status_entry, ChatMessageItem, LabSnapshot,
+    SharedChatEvents,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -172,6 +173,11 @@ fn save_lab_screenshot(bytes: Vec<u8>) -> Result<String, String> {
     save_lab_screenshot_png(&bytes)
 }
 
+#[tauri::command]
+fn save_session_report(file_name: String, content: String) -> Result<String, String> {
+    save_session_report_md(&file_name, &content)
+}
+
 #[cfg(desktop)]
 fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -294,7 +300,8 @@ pub fn run() {
             delete_kanban_task,
             trigger_cron_job,
             toggle_cron_job,
-            save_lab_screenshot
+            save_lab_screenshot,
+            save_session_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

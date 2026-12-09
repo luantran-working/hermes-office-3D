@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Download,
   FileText,
   Paperclip,
   Send,
@@ -15,6 +16,7 @@ import {
   apiStageChatAttachment,
   subscribeChatStream,
 } from '../../utils/hermesApi';
+import { exportAgentMarkdownReport } from '../../utils/exportSessionReport';
 import type { DataMode } from '../../utils/snapshotSource';
 import { getTranslations, Language } from '../../utils/i18n';
 import { MarkdownMessage } from './MarkdownMessage';
@@ -323,11 +325,26 @@ export function SessionChatPanel({
               ? tr.chatResuming(targetSessionId.slice(0, 18))
               : tr.chatNewSession}
         </span>
-        {activeRunId && (
-          <span className="mono" style={{ color: '#38bdf8', fontSize: '10px', flexShrink: 0 }}>
-            ● {tr.chatThinking}
-          </span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          {activeRunId && (
+            <span className="mono" style={{ color: '#38bdf8', fontSize: '10px' }}>
+              ● {tr.chatThinking}
+            </span>
+          )}
+          {selectedAgent && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '2px 7px', fontSize: '10px' }}
+              title="Export Markdown (.md)"
+              onClick={() => {
+                exportAgentMarkdownReport(selectedAgent, dataMode).catch(console.error);
+              }}
+            >
+              <Download size={10} /> .md
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="chat-messages">

@@ -3,10 +3,14 @@ import { Language } from './i18n';
 
 export type GraphicsQualitySetting = 'auto' | 'high' | 'balanced' | 'lite';
 export type VoiceFilterSetting = 'all' | 'important';
+export type ThemeScheduleSetting = 'manual' | 'auto_clock';
+export type WeatherEffectSetting = 'clear' | 'rain';
 
 export interface LabSettings {
   language: Language;
   theme: ThemeMode;
+  themeSchedule: ThemeScheduleSetting;
+  weatherEffect: WeatherEffectSetting;
   showAllBubbles: boolean;
   showHudPanels: boolean;
   showDrone: boolean;
@@ -41,6 +45,8 @@ const STORAGE_KEY = 'hermes-labs:settings:v1';
 export const DEFAULT_LAB_SETTINGS: LabSettings = {
   language: 'en',
   theme: 'dark',
+  themeSchedule: 'manual',
+  weatherEffect: 'clear',
   showAllBubbles: false,
   showHudPanels: true,
   showDrone: true,
@@ -84,6 +90,8 @@ export function loadLabSettings(): LabSettings {
     return {
       language: parsed.language === 'vi' ? 'vi' : 'en',
       theme: parsed.theme === 'light' ? 'light' : 'dark',
+      themeSchedule: parsed.themeSchedule === 'auto_clock' ? 'auto_clock' : 'manual',
+      weatherEffect: parsed.weatherEffect === 'rain' ? 'rain' : 'clear',
       showAllBubbles:
         typeof parsed.showAllBubbles === 'boolean'
           ? parsed.showAllBubbles

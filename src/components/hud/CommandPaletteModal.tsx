@@ -101,6 +101,13 @@ export function CommandPaletteModal({
         onRun: () => onCameraPreset('cron'),
       },
       {
+        id: 'view-kanban',
+        label: 'Kanban 3D Board',
+        subtitle: 'Zoom to Left Glass Kanban Wallboard',
+        category: 'view',
+        onRun: () => onCameraPreset('kanban'),
+      },
+      {
         id: 'act-new',
         label: tr.newModalTitle,
         subtitle: 'Start Hermes session or create Kanban task',
