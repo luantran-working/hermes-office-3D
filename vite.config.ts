@@ -14,7 +14,11 @@ const bridgeProxy = {
   },
 };
 
+// Static hosts (GitHub Pages project sites) need a sub-path base; desktop builds keep '/'.
+const BASE_PATH = process.env.VITE_BASE || '/';
+
 export default defineConfig({
+  base: BASE_PATH,
   plugins: [react()],
   clearScreen: false,
   build: {

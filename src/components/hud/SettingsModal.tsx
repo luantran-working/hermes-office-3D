@@ -651,7 +651,7 @@ export function SettingsModal({
                     className="search-box mono"
                     style={{ flex: 1, minWidth: 0 }}
                     value={bridgeInput}
-                    placeholder="https://may-cong-ty-iit.tail30ae8f.ts.net"
+                    placeholder="https://your-bridge.tailnet-name.ts.net"
                     onChange={(e) => onChangeBridgeInput(e.target.value)}
                     onBlur={() => onChangeBridgeInput(resolveBridgeBase())}
                   />

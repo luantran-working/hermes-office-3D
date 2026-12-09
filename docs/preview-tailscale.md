@@ -30,7 +30,7 @@ Biến môi trường:
 ```bash
 npm run build
 npm run preview:lan        # 0.0.0.0:4173, proxy /api -> 127.0.0.1:4789
-tailscale serve --bg 4173  # https://may-cong-ty-iit.tail30ae8f.ts.net/
+tailscale serve --bg 4173  # https://<tên-máy>.<tailnet>.ts.net/
 ```
 
 `tailscale serve` chỉ proxy tới `127.0.0.1` nên **không cần mở firewall**; chứng chỉ HTTPS do
@@ -39,8 +39,8 @@ Tailscale cấp nên điện thoại mở là chạy (WebView/Chrome không ch�
 Kiểm nhanh:
 
 ```bash
-curl -s https://may-cong-ty-iit.tail30ae8f.ts.net/api/health   # {"ok":true,...}
-curl -s https://may-cong-ty-iit.tail30ae8f.ts.net/api/snapshot | head -c 200
+curl -s https://<tên-máy>.<tailnet>.ts.net/api/health   # {"ok":true,...}
+curl -s https://<tên-máy>.<tailnet>.ts.net/api/snapshot | head -c 200
 tailscale serve status
 ```
 
@@ -49,8 +49,8 @@ Tắt: `tailscale serve --bg off` (hoặc `tailscale serve reset`).
 ## 3. Chọn bridge trong UI
 
 Badge trên thanh tiêu đề hiện `BRIDGE LIVE` / `BRIDGE · POLL` / `DEMO DATA`.
-Trong **Settings → Telemetry bridge** có ô nhập URL: nhập `https://may-cong-ty-iit.tail30ae8f.ts.net`
-hoặc `http://100.67.145.45:4789` (khi bridge bind `0.0.0.0`), bấm **Connect**.
+Trong **Settings → Telemetry bridge** có ô nhập URL: nhập `https://<tên-máy>.<tailnet>.ts.net`
+hoặc `http://<tailscale-ip>:4789` (khi bridge bind `0.0.0.0`), bấm **Connect**.
 URL được lưu ở `localStorage['hermes-office-3d:bridge-url']`; có thể override tạm bằng `?bridge=<url>`.
 Bản build production dùng `VITE_BRIDGE_URL` trong `.env.production` làm mặc định.
 
@@ -67,7 +67,7 @@ app rơi về demo feed. Chỉ cài lên emulator khi kiểm thử; không cài 
 trừ khi được yêu cầu.
 
 - APK universal rất lớn (~280 MB) nên dùng `--split-per-abi` (x86_64 ~139 MB, arm64 tương tự).
-- Emulator không có MagicDNS: `may-cong-ty-iit.tail30ae8f.ts.net` **không resolve** trong guest.
+- Emulator không có MagicDNS: `*.ts.net` **không resolve** trong guest.
   Kiểm chứng bằng `adb -s emulator-5554 reverse tcp:4789 tcp:4789` rồi build với
   `VITE_BRIDGE_URL=http://127.0.0.1:4789` (env của shell thắng `.env.production`); bản debug bật
   `usesCleartextTraffic` nên HTTP localhost chạy được.
