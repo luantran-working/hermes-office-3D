@@ -24,7 +24,7 @@ import type {
 const PROJECTS: ProjectInfo[] = [
   {
     id: 'p-labs',
-    name: 'hermes-labs',
+    name: 'hermes-office-3d',
     color: '#38bdf8',
     primary_path: 'D:/Freelance-Jobs/hermes-labs',
   },
@@ -71,7 +71,7 @@ const SEEDS: AgentSeed[] = [
     name: 'labs-preview',
     channel: 'discord',
     role: 'worker',
-    title: 'Wire Tailscale preview bridge for hermes-labs',
+    title: 'Wire Tailscale preview bridge for hermes-office-3d',
     status: 'tool_use',
     tool: 'terminal',
     thought: 'Probing /api/snapshot on the desktop bridge before wiring the feed.',

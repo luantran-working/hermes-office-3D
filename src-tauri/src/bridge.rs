@@ -46,18 +46,25 @@ pub struct BridgeState {
     pub auth_token: Arc<Mutex<Option<String>>>,
 }
 
-pub fn start(state: BridgeState) {
-    let port = std::env::var("HERMES_LABS_BRIDGE_PORT")
+/// Read an app env var (`HERMES_OFFICE_3D_<suffix>`), falling back to the
+/// legacy `HERMES_LABS_<suffix>` name so existing setups keep working.
+pub fn env_var(suffix: &str) -> Option<String> {
+    std::env::var(format!("HERMES_OFFICE_3D_{}", suffix))
         .ok()
+        .or_else(|| std::env::var(format!("HERMES_LABS_{}", suffix)).ok())
+}
+
+pub fn start(state: BridgeState) {
+    let port = env_var("BRIDGE_PORT")
         .and_then(|v| v.trim().parse::<u16>().ok())
         .unwrap_or(DEFAULT_PORT);
 
     if port == 0 {
-        println!("[bridge] disabled (HERMES_LABS_BRIDGE_PORT=0)");
+        println!("[bridge] disabled (HERMES_OFFICE_3D_BRIDGE_PORT=0)");
         return;
     }
 
-    let host = std::env::var("HERMES_LABS_BRIDGE_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let host = env_var("BRIDGE_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
     let addr = format!("{}:{}", host, port);
 
     thread::spawn(move || {
@@ -535,7 +542,7 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
         }
         "/" => {
             let payload = serde_json::json!({
-                "service": "hermes-labs-bridge",
+                "service": "hermes-office-3d-bridge",
                 "remote_control": true,
                 "endpoints": [
                     "/api/health",

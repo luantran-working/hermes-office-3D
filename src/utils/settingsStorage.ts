@@ -41,7 +41,9 @@ export interface LabSettings {
   cameraPreset: Exclude<CameraPreset, 'focus'>;
 }
 
-const STORAGE_KEY = 'hermes-labs:settings:v1';
+const STORAGE_KEY = 'hermes-office-3d:settings:v1';
+/** Pre-rename key — read once and migrated forward so settings survive the rename. */
+const LEGACY_STORAGE_KEY = 'hermes-labs:settings:v1';
 
 export const DEFAULT_LAB_SETTINGS: LabSettings = {
   language: 'en',
@@ -86,9 +88,11 @@ function clampNum(value: unknown, min: number, max: number, fallback: number, ro
 
 export function loadLabSettings(): LabSettings {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return DEFAULT_LAB_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<LabSettings>;
+    migrateLegacyStorage(raw);
     return {
       language: parsed.language === 'vi' ? 'vi' : 'en',
       theme: parsed.theme === 'light' ? 'light' : 'dark',
@@ -185,6 +189,17 @@ export function loadLabSettings(): LabSettings {
     };
   } catch {
     return DEFAULT_LAB_SETTINGS;
+  }
+}
+
+function migrateLegacyStorage(raw: string): void {
+  try {
+    if (window.localStorage.getItem(STORAGE_KEY) === null) {
+      window.localStorage.setItem(STORAGE_KEY, raw);
+    }
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota or private-mode errors
   }
 }
 

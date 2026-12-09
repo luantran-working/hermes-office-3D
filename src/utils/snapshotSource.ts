@@ -3,8 +3,25 @@ import { advanceDemoSnapshot, buildDemoSnapshot } from './demoSnapshot';
 
 export type DataMode = 'tauri' | 'bridge' | 'demo';
 
-const BRIDGE_KEY = 'hermes-labs:bridge-url';
-const BRIDGE_TOKEN_KEY = 'hermes-labs:bridge-token';
+const BRIDGE_KEY = 'hermes-office-3d:bridge-url';
+const BRIDGE_TOKEN_KEY = 'hermes-office-3d:bridge-token';
+/** Pre-rename keys — migrated forward on first read so saved bridge config survives. */
+const LEGACY_BRIDGE_KEY = 'hermes-labs:bridge-url';
+const LEGACY_BRIDGE_TOKEN_KEY = 'hermes-labs:bridge-token';
+
+function readStored(key: string, legacyKey: string): string | null {
+  const current = window.localStorage.getItem(key);
+  if (current !== null) return current;
+  const legacy = window.localStorage.getItem(legacyKey);
+  if (legacy === null) return null;
+  try {
+    window.localStorage.setItem(key, legacy);
+    window.localStorage.removeItem(legacyKey);
+  } catch {
+    // ignore storage errors — fall back to the legacy value we already read
+  }
+  return legacy;
+}
 const DEFAULT_PROBE_TIMEOUT_MS = 2500;
 const DEMO_TICK_MS = 1500;
 const BRIDGE_POLL_MS = 1500;
@@ -13,7 +30,7 @@ export function resolveBridgeToken(): string {
   try {
     const fromQuery = new URLSearchParams(window.location.search).get('token');
     if (fromQuery !== null) return fromQuery.trim();
-    return (window.localStorage.getItem(BRIDGE_TOKEN_KEY) ?? '').trim();
+    return (readStored(BRIDGE_TOKEN_KEY, LEGACY_BRIDGE_TOKEN_KEY) ?? '').trim();
   } catch {
     return '';
   }
@@ -51,7 +68,7 @@ export function resolveBridgeBase(): string {
   try {
     const fromQuery = new URLSearchParams(window.location.search).get('bridge');
     if (fromQuery !== null) return normalizeBase(fromQuery);
-    const stored = window.localStorage.getItem(BRIDGE_KEY);
+    const stored = readStored(BRIDGE_KEY, LEGACY_BRIDGE_KEY);
     if (stored) return normalizeBase(stored);
   } catch {
     // private mode / storage disabled — fall through to build-time default

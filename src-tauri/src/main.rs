@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    hermes_labs_lib::run()
+    hermes_office_3d_lib::run()
 }

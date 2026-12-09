@@ -36,7 +36,7 @@ fn bridge_token_file() -> PathBuf {
 }
 
 fn load_initial_bridge_token() -> Option<String> {
-    if let Ok(env_tok) = std::env::var("HERMES_LABS_BRIDGE_TOKEN") {
+    if let Some(env_tok) = crate::bridge::env_var("BRIDGE_TOKEN") {
         let trimmed = env_tok.trim().to_string();
         if !trimmed.is_empty() {
             return Some(trimmed);

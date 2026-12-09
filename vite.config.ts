@@ -2,7 +2,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const host = process.env.TAURI_DEV_HOST;
-const BRIDGE_TARGET = process.env.HERMES_LABS_BRIDGE_URL || 'http://127.0.0.1:4789';
+const BRIDGE_TARGET =
+  process.env.HERMES_OFFICE_3D_BRIDGE_URL ||
+  process.env.HERMES_LABS_BRIDGE_URL ||
+  'http://127.0.0.1:4789';
 
 const bridgeProxy = {
   '/api': {

@@ -2003,7 +2003,7 @@ pub fn create_kanban_task_entry(
 
     conn.execute(
         "INSERT INTO tasks (id, title, body, assignee, status, priority, created_by, created_at)
-         VALUES (?1, ?2, ?3, 'default', 'todo', ?4, 'hermes-labs', ?5)",
+         VALUES (?1, ?2, ?3, 'default', 'todo', ?4, 'hermes-office-3d', ?5)",
         rusqlite::params![task_id, clean_title, body.trim(), priority, now_secs],
     )
     .map_err(|e| format!("Failed to insert kanban task: {}", e))?;

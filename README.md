@@ -152,10 +152,12 @@ npx tauri android build --debug --apk --target aarch64
 
 **Environment Variables (Optional)**
 
-- `HERMES_LABS_BRIDGE_PORT` — Bridge port (default `4789`, set `0` to disable)
-- `HERMES_LABS_BRIDGE_HOST` — Bind address (default `127.0.0.1`)
-- `HERMES_LABS_BRIDGE_TOKEN` — Auth token required in `X-Hermes-Token` for remote control
-- `HERMES_LABS_BRIDGE_URL` / `VITE_BRIDGE_URL` — Vite proxy target / client default bridge URL
+- `HERMES_OFFICE_3D_BRIDGE_PORT` — Bridge port (default `4789`, set `0` to disable)
+- `HERMES_OFFICE_3D_BRIDGE_HOST` — Bind address (default `127.0.0.1`)
+- `HERMES_OFFICE_3D_BRIDGE_TOKEN` — Auth token required in `X-Hermes-Token` for remote control
+- `HERMES_OFFICE_3D_BRIDGE_URL` / `VITE_BRIDGE_URL` — Vite proxy target / client default bridge URL
+
+The legacy `HERMES_LABS_*` names are still accepted as a fallback.
 
 See [docs/preview-tailscale.md](docs/preview-tailscale.md) for Tailscale HTTPS serving and Android setup notes.
 

@@ -14,16 +14,16 @@ App desktop vì vậy mở một **telemetry bridge** HTTP nội bộ, còn fron
 ```bash
 cd D:/Freelance-Jobs/hermes-labs
 npx tauri build --debug --no-bundle      # hoặc dùng bản release
-./src-tauri/target/debug/hermes-labs.exe
+./src-tauri/target/debug/hermes-office-3d.exe
 ```
 
 Log khi khởi động: `[bridge] telemetry available at http://127.0.0.1:4789/api/snapshot`.
 
 Biến môi trường:
 
-- `HERMES_LABS_BRIDGE_PORT` — mặc định `4789`, đặt `0` để tắt bridge.
-- `HERMES_LABS_BRIDGE_HOST` — mặc định `127.0.0.1`; đặt `0.0.0.0` nếu muốn gọi trực tiếp qua LAN/Tailscale IP (khi đó cần mở firewall).
-- `HERMES_LABS_BRIDGE_URL` — đổi target proxy của Vite khi build/preview.
+- `HERMES_OFFICE_3D_BRIDGE_PORT` — mặc định `4789`, đặt `0` để tắt bridge.
+- `HERMES_OFFICE_3D_BRIDGE_HOST` — mặc định `127.0.0.1`; đặt `0.0.0.0` nếu muốn gọi trực tiếp qua LAN/Tailscale IP (khi đó cần mở firewall).
+- `HERMES_OFFICE_3D_BRIDGE_URL` — đổi target proxy của Vite khi build/preview.
 
 ## 2. Serve bản web + proxy /api
 
@@ -51,7 +51,7 @@ Tắt: `tailscale serve --bg off` (hoặc `tailscale serve reset`).
 Badge trên thanh tiêu đề hiện `BRIDGE LIVE` / `BRIDGE · POLL` / `DEMO DATA`.
 Trong **Settings → Telemetry bridge** có ô nhập URL: nhập `https://may-cong-ty-iit.tail30ae8f.ts.net`
 hoặc `http://100.67.145.45:4789` (khi bridge bind `0.0.0.0`), bấm **Connect**.
-URL được lưu ở `localStorage['hermes-labs:bridge-url']`; có thể override tạm bằng `?bridge=<url>`.
+URL được lưu ở `localStorage['hermes-office-3d:bridge-url']`; có thể override tạm bằng `?bridge=<url>`.
 Bản build production dùng `VITE_BRIDGE_URL` trong `.env.production` làm mặc định.
 
 ## 4. APK Android
