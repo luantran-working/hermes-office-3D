@@ -60,6 +60,7 @@ import {
   unlockAudioContext,
   updateAmbientHum,
 } from './utils/soundEffects';
+import { buildEnglishVoiceLine, VoiceContext, VoiceScenario } from './utils/voiceLines';
 import {
   bridgeCandidates,
   describeBridgeBase,
@@ -127,7 +128,13 @@ export function App() {
 
   const captureFnRef = useRef<(() => Promise<Blob | null>) | null>(null);
   const prevStatusMapRef = useRef<Map<string, string>>(new Map());
+  const prevToolMapRef = useRef<Map<string, string | null>>(new Map());
+  const prevGatewayRef = useRef<boolean | null>(null);
+  const prevCronRunMapRef = useRef<Map<string, string | null>>(new Map());
+  const prevKanbanMapRef = useRef<Map<string, string>>(new Map());
+  const prevDelegationCountRef = useRef<number>(0);
   const prevErrorCountRef = useRef<number>(0);
+  const lastChatterAtRef = useRef<number>(0);
 
   const tauriAvailable = isTauriEnv();
   // The Android shell has the Tauri runtime but no local Hermes home: it is a
@@ -294,63 +301,182 @@ export function App() {
     settings.ambientVolume
   );
 
+  const sayVoice = useCallback(
+    (
+      scenario: VoiceScenario,
+      ctx: VoiceContext = {},
+      seed = 0,
+      options: { urgent?: boolean; chatterCooldownMs?: number } = {}
+    ) => {
+      if (voiceVol <= 0.01) return;
+      const now = performance.now();
+      const cooldown = options.chatterCooldownMs ?? 0;
+      if (!options.urgent && cooldown > 0 && now - lastChatterAtRef.current < cooldown) {
+        return;
+      }
+      if (cooldown > 0) {
+        lastChatterAtRef.current = now;
+      }
+      const line = buildEnglishVoiceLine(scenario, ctx);
+      speakAgentAnnouncement(line, voiceVol, seed, {
+        urgent: options.urgent,
+        minIntervalMs: options.urgent ? 0 : 2600,
+      });
+    },
+    [voiceVol]
+  );
+
   // Sync Gateway Core ambient hum smoothly with audio settings
   useEffect(() => {
     updateAmbientHum(settings.soundEnabled && settings.ambientSoundEnabled, ambientVol);
   }, [settings.soundEnabled, settings.ambientSoundEnabled, ambientVol]);
 
-  // Sound & Employee Voice alerts on completion, new agent boot, or errors
+  // Comprehensive Sound & Diverse English Voice announcements across all live events
   useEffect(() => {
     if (!snapshot.collected_at) return;
     const prevMap = prevStatusMapRef.current;
+    const prevToolMap = prevToolMapRef.current;
+
     if (prevMap.size > 0 && settings.soundEnabled) {
       let finishedAgent: (typeof snapshot.agents)[number] | null = null;
-      let startedNewAgent = false;
+      let startedAgent: (typeof snapshot.agents)[number] | null = null;
+      let delegatedAgent: (typeof snapshot.agents)[number] | null = null;
+      let toolAgent: (typeof snapshot.agents)[number] | null = null;
+      let thinkingAgent: (typeof snapshot.agents)[number] | null = null;
 
       for (const ag of snapshot.agents) {
-        const old = prevMap.get(ag.id);
+        const oldStatus = prevMap.get(ag.id);
+        const oldTool = prevToolMap.get(ag.id);
+
         if (
-          (old === 'thinking' || old === 'tool_use' || old === 'working') &&
+          (oldStatus === 'thinking' || oldStatus === 'tool_use' || oldStatus === 'working') &&
           (ag.status === 'completed' || ag.status === 'idle')
         ) {
           finishedAgent = ag;
         }
         if (
-          !old &&
+          (!oldStatus || oldStatus === 'idle' || oldStatus === 'completed') &&
           (ag.status === 'thinking' || ag.status === 'tool_use' || ag.status === 'working')
         ) {
-          startedNewAgent = true;
+          if (!oldStatus && ag.parent_session_id) {
+            delegatedAgent = ag;
+          } else if (!oldStatus || oldStatus === 'idle' || oldStatus === 'completed') {
+            if (ag.status === 'thinking' && oldStatus === 'idle') {
+              thinkingAgent = ag;
+            } else {
+              startedAgent = ag;
+            }
+          }
+        }
+        if (
+          ag.status === 'tool_use' &&
+          ag.current_tool &&
+          (oldStatus !== 'tool_use' || oldTool !== ag.current_tool)
+        ) {
+          toolAgent = ag;
         }
       }
 
       const erroredAgents = snapshot.agents.filter((a) => a.has_error);
       const errCount = erroredAgents.length;
 
+      // Cron & Kanban & Delegation & Gateway changes
+      let triggeredCronName: string | null = null;
+      for (const job of snapshot.cron_jobs) {
+        if (
+          prevCronRunMapRef.current.has(job.id) &&
+          prevCronRunMapRef.current.get(job.id) !== job.last_run_at &&
+          job.last_run_at
+        ) {
+          triggeredCronName = job.name;
+          break;
+        }
+      }
+
+      let doneKanbanTitle: string | null = null;
+      let newKanbanTitle: string | null = null;
+      if (prevKanbanMapRef.current.size > 0) {
+        for (const task of snapshot.kanban_tasks) {
+          const oldK = prevKanbanMapRef.current.get(task.id);
+          if (!oldK) {
+            newKanbanTitle = task.title;
+          } else if (oldK !== 'done' && task.status === 'done') {
+            doneKanbanTitle = task.title;
+          }
+        }
+      }
+
+      const gatewayChanged =
+        prevGatewayRef.current !== null && prevGatewayRef.current !== snapshot.gateway.running;
+      const delegationAdded =
+        prevDelegationCountRef.current > 0 &&
+        snapshot.delegations.length > prevDelegationCountRef.current;
+
+      // Prioritized audio + diverse English speech dispatch
       if (errCount > prevErrorCountRef.current) {
         playNotificationChime('error', alertVol);
         const errAg = erroredAgents[0];
-        if (errAg && voiceVol > 0.01) {
-          const taskLabel = (errAg.title || errAg.id).replace(/^#/, '').slice(0, 48);
-          speakAgentAnnouncement(
-            tr.voiceTaskError(errAg.name, taskLabel),
-            settings.language,
-            voiceVol,
+        if (errAg) {
+          sayVoice(
+            'error',
+            { agent: errAg.name, task: errAg.title || errAg.id },
             errAg.id.charCodeAt(0)
           );
         }
       } else if (finishedAgent) {
         playNotificationChime('success', alertVol);
-        if (voiceVol > 0.01) {
-          const taskLabel = (finishedAgent.title || finishedAgent.id).replace(/^#/, '').slice(0, 48);
-          speakAgentAnnouncement(
-            tr.voiceTaskCompleted(finishedAgent.name, taskLabel),
-            settings.language,
-            voiceVol,
-            finishedAgent.id.charCodeAt(0)
-          );
-        }
-      } else if (startedNewAgent) {
+        sayVoice(
+          'completed',
+          { agent: finishedAgent.name, task: finishedAgent.title || finishedAgent.id },
+          finishedAgent.id.charCodeAt(0)
+        );
+      } else if (doneKanbanTitle) {
+        playNotificationChime('success', alertVol);
+        sayVoice('kanban_done', { task: doneKanbanTitle }, 11);
+      } else if (delegatedAgent || delegationAdded) {
         playNotificationChime('start', alertVol);
+        const ag = delegatedAgent ?? snapshot.agents[0];
+        sayVoice(
+          'delegation',
+          { agent: ag?.name, task: ag?.title || 'subtask delegation' },
+          ag?.id.charCodeAt(0) ?? 3
+        );
+      } else if (triggeredCronName) {
+        playNotificationChime('start', alertVol);
+        sayVoice('cron', { task: triggeredCronName }, 5);
+      } else if (newKanbanTitle) {
+        playNotificationChime('tool', alertVol);
+        sayVoice('kanban_added', { task: newKanbanTitle }, 9);
+      } else if (gatewayChanged) {
+        playNotificationChime(snapshot.gateway.running ? 'start' : 'error', alertVol);
+        sayVoice(snapshot.gateway.running ? 'gateway_online' : 'gateway_offline', {}, 1);
+      } else if (startedAgent) {
+        playNotificationChime('start', alertVol);
+        sayVoice(
+          'started',
+          { agent: startedAgent.name, task: startedAgent.title || startedAgent.id },
+          startedAgent.id.charCodeAt(0),
+          { chatterCooldownMs: 6500 }
+        );
+      } else if (toolAgent) {
+        playNotificationChime('tool', alertVol);
+        sayVoice(
+          'tool_use',
+          {
+            agent: toolAgent.name,
+            task: toolAgent.title || toolAgent.id,
+            tool: toolAgent.current_tool || 'tool',
+          },
+          toolAgent.id.charCodeAt(0),
+          { chatterCooldownMs: 9500 }
+        );
+      } else if (thinkingAgent) {
+        sayVoice(
+          'thinking',
+          { agent: thinkingAgent.name, task: thinkingAgent.title || thinkingAgent.id },
+          thinkingAgent.id.charCodeAt(0),
+          { chatterCooldownMs: 11000 }
+        );
       }
       prevErrorCountRef.current = errCount;
     } else {
@@ -358,11 +484,29 @@ export function App() {
     }
 
     const nextMap = new Map<string, string>();
+    const nextToolMap = new Map<string, string | null>();
     for (const ag of snapshot.agents) {
       nextMap.set(ag.id, ag.status);
+      nextToolMap.set(ag.id, ag.current_tool);
     }
     prevStatusMapRef.current = nextMap;
-  }, [snapshot, settings.soundEnabled, settings.language, alertVol, voiceVol, tr]);
+    prevToolMapRef.current = nextToolMap;
+
+    const nextCronMap = new Map<string, string | null>();
+    for (const job of snapshot.cron_jobs) {
+      nextCronMap.set(job.id, job.last_run_at);
+    }
+    prevCronRunMapRef.current = nextCronMap;
+
+    const nextKanbanMap = new Map<string, string>();
+    for (const task of snapshot.kanban_tasks) {
+      nextKanbanMap.set(task.id, task.status);
+    }
+    prevKanbanMapRef.current = nextKanbanMap;
+
+    prevDelegationCountRef.current = snapshot.delegations.length;
+    prevGatewayRef.current = snapshot.gateway.running;
+  }, [snapshot, settings.soundEnabled, alertVol, sayVoice]);
 
   useEffect(() => {
     if (!desktopRuntime) return;
@@ -628,9 +772,23 @@ export function App() {
           onFocusTelemetry={() => handleCameraPreset('telemetry')}
           onFocusCron={() => handleCameraPreset('cron')}
           onFocusCore={() => handleCameraPreset('core')}
-          onInteractSfx={(kind) =>
-            playInteractionSfx(kind, alertVol > 0.01 ? alertVol : settings.soundEnabled ? 0.55 : 0)
-          }
+          onInteractSfx={(kind) => {
+            playInteractionSfx(kind, alertVol > 0.01 ? alertVol : settings.soundEnabled ? 0.55 : 0);
+            if (kind === 'cat') sayVoice('pet_cat', {}, 2, { chatterCooldownMs: 5000 });
+            else if (kind === 'dog') sayVoice('pet_dog', {}, 4, { chatterCooldownMs: 5000 });
+            else if (kind === 'core') sayVoice('core', {}, 1, { chatterCooldownMs: 6000 });
+            else if (kind === 'coffee') sayVoice('coffee', { agent: 'Lab Barista' }, 6, { chatterCooldownMs: 6000 });
+            else if (kind === 'restroom') sayVoice('restroom', { agent: 'Team member' }, 7, { chatterCooldownMs: 6000 });
+          }}
+          onAgentBreak={(kind, ag) => {
+            playInteractionSfx(kind, alertVol * 0.6);
+            sayVoice(
+              kind,
+              { agent: ag.name },
+              ag.id.charCodeAt(0),
+              { chatterCooldownMs: 12000 }
+            );
+          }}
           onRegisterCapture={(fn) => {
             captureFnRef.current = fn;
           }}
@@ -1244,11 +1402,10 @@ export function App() {
                         unlockAudioContext();
                         playNotificationChime('success', Math.max(0.5, alertVol));
                         speakAgentAnnouncement(
-                          tr.voiceSampleMsg,
-                          settings.language,
+                          buildEnglishVoiceLine('sample'),
                           Math.max(0.6, voiceVol || settings.masterVolume / 100),
-                          1,
-                          true
+                          Math.floor(Math.random() * 10),
+                          { urgent: true }
                         );
                       }}
                     >

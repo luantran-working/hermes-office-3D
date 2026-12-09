@@ -1,5 +1,3 @@
-import { Language } from './i18n';
-
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 
@@ -422,42 +420,44 @@ export function updateAmbientHum(enabled: boolean, volume: number): void {
 
 /**
  * Synthesized employee voice announcement via Web Speech API (`speechSynthesis`).
+ * Always speaks in English (`en-US`) regardless of UI display language.
  */
 export function speakAgentAnnouncement(
   message: string,
-  lang: Language,
   volume: number,
   agentSeed = 0,
-  force = false
+  options: { urgent?: boolean; minIntervalMs?: number } = {}
 ): void {
   if (volume <= 0.01 || !message.trim()) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
+  const { urgent = false, minIntervalMs = 2600 } = options;
   const nowMs = performance.now();
-  if (!force && nowMs - lastSpeechAt < 2200) return;
+  if (!urgent && nowMs - lastSpeechAt < minIntervalMs) return;
+  if (!urgent && window.speechSynthesis.speaking) return;
   lastSpeechAt = nowMs;
 
   try {
     const synth = window.speechSynthesis;
-    if (force || synth.pending) {
+    if (urgent) {
       synth.cancel();
     }
 
     const utter = new SpeechSynthesisUtterance(message);
-    const targetPrefix = lang === 'vi' ? 'vi' : 'en';
     const voices = synth.getVoices();
-    const matched =
-      voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix)) ||
+    const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    const preferredVoice =
+      enVoices.find((v) => /natural|neural|google us|aria|guy|jenny|samantha/i.test(v.name)) ||
+      enVoices[Math.abs(agentSeed) % Math.max(1, enVoices.length)] ||
       voices.find((v) => v.default);
-    if (matched) {
-      utter.voice = matched;
+    if (preferredVoice) {
+      utter.voice = preferredVoice;
     }
-    utter.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
+    utter.lang = 'en-US';
     utter.volume = Math.max(0, Math.min(1, volume));
-    utter.rate = lang === 'vi' ? 1.04 : 1.02;
-    // Slight deterministic voice pitch variation per employee
+    utter.rate = 0.96 + (Math.abs(agentSeed) % 5) * 0.03;
     const pitchOffset = ((Math.abs(agentSeed) % 7) - 3) * 0.045;
-    utter.pitch = Math.max(0.85, Math.min(1.22, 1.02 + pitchOffset));
+    utter.pitch = Math.max(0.86, Math.min(1.22, 1.0 + pitchOffset));
 
     synth.speak(utter);
   } catch {

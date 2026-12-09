@@ -360,7 +360,7 @@ const VI: Translations = {
   settingTypingSound: 'Âm gõ phím cơ',
   settingDataFlowSound: 'Âm thanh đường truyền',
   settingAlertSound: 'Âm báo hoàn thành & lỗi',
-  settingVoiceSound: 'Giọng nói nhân viên',
+  settingVoiceSound: 'Giọng nói nhân viên (EN)',
   settingAmbientSound: 'Âm nền Gateway Core',
   tabSettingsGeneral: 'Hiển thị 3D',
   tabSettingsAudio: 'Âm thanh',

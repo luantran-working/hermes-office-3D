@@ -18,6 +18,7 @@ interface AgentCharacterProps {
   showBubble: boolean;
   lang: Language;
   restroomOccupiedRef?: MutableRefObject<boolean>;
+  onBreakEvent?: (kind: 'coffee' | 'restroom', agent: AgentNode) => void;
   onSelect: (id: string) => void;
   onDoubleClick?: (id: string) => void;
 }
@@ -116,6 +117,7 @@ export function AgentCharacter({
   showBubble,
   lang,
   restroomOccupiedRef,
+  onBreakEvent,
   onSelect,
   onDoubleClick,
 }: AgentCharacterProps) {
@@ -322,6 +324,9 @@ export function AgentCharacter({
     if (nextActivity !== breakActivityRef.current) {
       breakActivityRef.current = nextActivity;
       setBreakActivity(nextActivity);
+      if (nextActivity === 'coffee' || nextActivity === 'restroom') {
+        onBreakEvent?.(nextActivity, agent);
+      }
     }
 
     currentPos.current.lerp(desiredPos, Math.min(1, delta * 12));

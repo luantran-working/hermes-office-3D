@@ -35,6 +35,7 @@ interface LabSceneProps {
   onFocusCron: () => void;
   onFocusCore?: () => void;
   onInteractSfx?: (kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core') => void;
+  onAgentBreak?: (kind: 'coffee' | 'restroom', agent: AgentNode) => void;
   onRegisterCapture?: (fn: () => Promise<Blob | null>) => void;
   showAllBubbles: boolean;
   showDrone: boolean;
@@ -129,6 +130,7 @@ export function LabScene({
   onFocusCron,
   onFocusCore,
   onInteractSfx,
+  onAgentBreak,
   onRegisterCapture,
   showAllBubbles,
   showDrone,
@@ -282,6 +284,7 @@ export function LabScene({
               showBubble={showAllBubbles}
               lang={lang}
               restroomOccupiedRef={restroomOccupiedRef}
+              onBreakEvent={onAgentBreak}
               onSelect={(id) => onSelectAgent(id)}
               onDoubleClick={(id) => onInspectTerminal(id)}
             />
