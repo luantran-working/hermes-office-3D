@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/media/logo.png" alt="Hermes Office 3D Logo" width="128" />
+
 # HERMES OFFICE 3D
 
 **Interactive 3D Multi-Agent Observatory, Live Telemetry Hub & Session Cockpit for [Hermes Agent](https://github.com/NousResearch/hermes-agent)**

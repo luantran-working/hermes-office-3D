@@ -1,7 +1,6 @@
 import { memo } from 'react';
 import {
   AlertTriangle,
-  Boxes,
   CalendarClock,
   Camera,
   Cpu,
@@ -79,8 +78,12 @@ export const TopBar = memo(function TopBar({
   return (
     <div className="glass-panel top-bar">
       <div className="brand-group">
-        <div className="brand-badge" title={hermesHome}>
-          <Boxes size={15} />
+        <div className="brand-badge" title={hermesHome} style={{ overflow: 'hidden', padding: 0 }}>
+          <img
+            src="/logo.png"
+            alt="Hermes Office 3D"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          />
         </div>
         <span className="brand-title">HERMES OFFICE 3D</span>
 
