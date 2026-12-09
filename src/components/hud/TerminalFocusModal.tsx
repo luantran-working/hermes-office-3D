@@ -1,13 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { FolderOpen, MessageCircle, Terminal, X } from 'lucide-react';
-import { AgentNode } from '../../types/hermes';
+import {
+  Download,
+  FolderOpen,
+  MessageCircle,
+  Send,
+  Square,
+  Terminal,
+  X,
+} from 'lucide-react';
+import { AgentNode, ChatStreamEvent } from '../../types/hermes';
+import { exportAgentMarkdownReport } from '../../utils/exportSessionReport';
+import {
+  apiCancelSessionChat,
+  apiKillProcess,
+  apiReadProcessLog,
+  apiSendSessionChat,
+  subscribeChatStream,
+} from '../../utils/hermesApi';
 import { getTranslations, Language } from '../../utils/i18n';
 import { formatCompactTokens, formatRelativeTime, getStatusMeta } from '../../utils/labLayout';
+import type { DataMode } from '../../utils/snapshotSource';
+import { MarkdownMessage } from './MarkdownMessage';
 
 interface TerminalFocusModalProps {
   agent: AgentNode;
   lang: Language;
+  dataMode?: DataMode;
+  commandsAvailable?: boolean;
+  onRefresh?: () => void;
+  onToast?: (msg: string) => void;
   onClose: () => void;
   onOpenChat: (agentId: string) => void;
 }
@@ -15,38 +37,152 @@ interface TerminalFocusModalProps {
 export function TerminalFocusModal({
   agent,
   lang,
+  dataMode = 'tauri',
+  commandsAvailable = true,
+  onRefresh,
+  onToast,
   onClose,
   onOpenChat,
 }: TerminalFocusModalProps) {
   const tr = getTranslations(lang);
   const meta = getStatusMeta(agent.status, lang);
   const [liveStdout, setLiveStdout] = useState<string>('');
-  const primaryProc = agent.active_processes.find((p) => p.has_output_log) ?? agent.active_processes[0];
+  const [quickPrompt, setQuickPrompt] = useState('');
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [replyLog, setReplyLog] = useState<
+    Array<{ id: string; role: 'user' | 'assistant' | 'tool' | 'error'; text: string }>
+  >([]);
 
+  const activeRunIdRef = useRef<string | null>(null);
+  activeRunIdRef.current = activeRunId;
+  const scrollEndRef = useRef<HTMLDivElement>(null);
+
+  const primaryProc =
+    agent.active_processes.find((p) => p.has_output_log) ?? agent.active_processes[0];
+
+  // Stream live process stdout via Tauri OR remote Tailscale Bridge
   useEffect(() => {
     if (!primaryProc?.has_output_log) {
       setLiveStdout('');
       return;
     }
     const fetchLog = () => {
-      invoke<string>('read_process_log', { sessionId: primaryProc.session_id })
+      apiReadProcessLog(primaryProc.session_id, dataMode)
         .then(setLiveStdout)
         .catch(() => {});
     };
     fetchLog();
     const id = window.setInterval(fetchLog, 1200);
     return () => window.clearInterval(id);
-  }, [primaryProc?.session_id, primaryProc?.has_output_log]);
+  }, [primaryProc?.session_id, primaryProc?.has_output_log, dataMode]);
+
+  // Subscribe to quick-reply response stream
+  useEffect(() => {
+    const onEvent = (ev: ChatStreamEvent) => {
+      if (!activeRunIdRef.current || ev.run_id !== activeRunIdRef.current) return;
+
+      if (ev.event_type === 'text') {
+        setReplyLog((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === 'assistant') {
+            return [...prev.slice(0, -1), { ...last, text: last.text + ev.text }];
+          }
+          return [
+            ...prev,
+            { id: `ast_${Date.now()}_${Math.random()}`, role: 'assistant', text: ev.text },
+          ];
+        });
+      } else if (ev.event_type === 'tool_use') {
+        setReplyLog((prev) => [
+          ...prev,
+          {
+            id: `tool_${Date.now()}_${Math.random()}`,
+            role: 'tool',
+            text: `${ev.tool_name || 'tool'}: ${ev.text || 'running...'}`,
+          },
+        ]);
+      } else if (ev.event_type === 'tool_result') {
+        setReplyLog((prev) => [
+          ...prev,
+          {
+            id: `tres_${Date.now()}_${Math.random()}`,
+            role: ev.is_error ? 'error' : 'tool',
+            text: `[${ev.tool_name || 'tool'}] ${ev.text || 'completed'}`,
+          },
+        ]);
+      } else if (
+        ev.event_type === 'result' ||
+        ev.event_type === 'error' ||
+        ev.event_type === 'done'
+      ) {
+        setActiveRunId(null);
+        if (ev.is_error && ev.text) {
+          setReplyLog((prev) => [
+            ...prev,
+            { id: `err_${Date.now()}`, role: 'error', text: ev.text },
+          ]);
+        } else if (ev.event_type === 'result' && ev.text) {
+          setReplyLog((prev) => {
+            const hasAst = prev.some((b) => b.role === 'assistant' && b.text.trim().length > 0);
+            return hasAst
+              ? prev
+              : [...prev, { id: `ast_final_${Date.now()}`, role: 'assistant', text: ev.text }];
+          });
+        }
+        onRefresh?.();
+      }
+    };
+
+    return subscribeChatStream(dataMode, () => activeRunIdRef.current, onEvent);
+  }, [dataMode, onRefresh]);
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [replyLog]);
+
+  const handleQuickSend = async () => {
+    const text = quickPrompt.trim();
+    if (!text || activeRunId || !commandsAvailable) return;
+    setReplyLog((prev) => [
+      ...prev,
+      { id: `usr_${Date.now()}`, role: 'user', text },
+    ]);
+    setQuickPrompt('');
+    try {
+      const runId = await apiSendSessionChat(
+        {
+          sessionId: agent.id,
+          prompt: text,
+          attachmentPaths: [],
+          model: null,
+          cwd: null,
+        },
+        dataMode
+      );
+      setActiveRunId(runId);
+    } catch (err) {
+      setReplyLog((prev) => [
+        ...prev,
+        { id: `err_${Date.now()}`, role: 'error', text: String(err) },
+      ]);
+    }
+  };
+
+  const handleStopQuickReply = () => {
+    if (!activeRunId) return;
+    apiCancelSessionChat(activeRunId, dataMode).catch(console.error);
+    setActiveRunId(null);
+  };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
         className="dialog-modal"
-        style={{ width: 'min(760px, 95vw)', maxHeight: '84vh' }}
+        style={{ width: 'min(780px, 95vw)', maxHeight: '86vh' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dialog-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
             <Terminal size={16} color="#38bdf8" />
             <span style={{ fontWeight: 700, fontSize: '14px' }}>{agent.name}</span>
             {agent.project_name && (
@@ -68,7 +204,7 @@ export function TerminalFocusModal({
               {meta.label}
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             <button
               type="button"
               className="btn active"
@@ -80,7 +216,20 @@ export function TerminalFocusModal({
             >
               <MessageCircle size={12} /> {tr.tabChat}
             </button>
-            {agent.cwd && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 9px', fontSize: '11.5px' }}
+              title="Export Markdown (.md)"
+              onClick={() => {
+                exportAgentMarkdownReport(agent, dataMode)
+                  .then((saved) => onToast?.(`Exported: ${saved}`))
+                  .catch((err) => onToast?.(String(err)));
+              }}
+            >
+              <Download size={12} color="#10b981" /> .md
+            </button>
+            {dataMode === 'tauri' && agent.cwd && (
               <button
                 type="button"
                 className="btn"
@@ -100,17 +249,46 @@ export function TerminalFocusModal({
 
         <div style={{ fontSize: '12px', color: 'var(--text-soft)' }}>
           {agent.title} · <span className="mono">{agent.model}</span> ·{' '}
-          <span className="mono">{formatCompactTokens(agent.input_tokens + agent.output_tokens)} tok</span>
+          <span className="mono">
+            {formatCompactTokens(agent.input_tokens + agent.output_tokens)} tok
+          </span>
         </div>
 
-        <div className="scroll-area" style={{ maxHeight: '60vh', padding: '4px 2px' }}>
+        <div className="scroll-area" style={{ maxHeight: '52vh', padding: '4px 2px', flex: 1 }}>
           {primaryProc && (
             <div style={{ marginBottom: '10px' }}>
-              <div className="mono" style={{ fontSize: '11px', color: '#10b981', marginBottom: '4px' }}>
-                PID {primaryProc.pid}: {primaryProc.command}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  marginBottom: '4px',
+                }}
+              >
+                <span className="mono" style={{ fontSize: '11px', color: '#10b981' }}>
+                  PID {primaryProc.pid}: {primaryProc.command}
+                </span>
+                {commandsAvailable && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '2px 7px', fontSize: '10px', color: '#ef4444' }}
+                    onClick={() => {
+                      apiKillProcess(primaryProc.pid, dataMode)
+                        .then(() => {
+                          onToast?.(`Stopped PID ${primaryProc.pid}`);
+                          onRefresh?.();
+                        })
+                        .catch((err) => onToast?.(String(err)));
+                    }}
+                  >
+                    <Square size={9} /> {tr.stopPid}
+                  </button>
+                )}
               </div>
               {liveStdout && (
-                <pre className="mono md-code-pre" style={{ maxHeight: '220px', borderRadius: '8px' }}>
+                <pre className="mono md-code-pre" style={{ maxHeight: '200px', borderRadius: '8px' }}>
                   {liveStdout}
                 </pre>
               )}
@@ -138,6 +316,92 @@ export function TerminalFocusModal({
               </div>
             </div>
           ))}
+
+          {replyLog.length > 0 && (
+            <div
+              style={{
+                marginTop: '10px',
+                paddingTop: '8px',
+                borderTop: '1px solid var(--panel-border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              {replyLog.map((b) => (
+                <div
+                  key={b.id}
+                  className={`chat-bubble ${
+                    b.role === 'user'
+                      ? 'user'
+                      : b.role === 'tool'
+                        ? 'tool'
+                        : b.role === 'error'
+                          ? 'error'
+                          : 'assistant'
+                  }`}
+                >
+                  {b.role === 'assistant' ? (
+                    <MarkdownMessage text={b.text} />
+                  ) : (
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{b.text}</div>
+                  )}
+                </div>
+              ))}
+              <div ref={scrollEndRef} />
+            </div>
+          )}
+        </div>
+
+        {/* Quick Reply Bar (Works across Desktop Tauri AND Mobile/Web Tailscale Bridge) */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '6px',
+            alignItems: 'center',
+            paddingTop: '8px',
+            borderTop: '1px solid var(--panel-border)',
+          }}
+        >
+          <input
+            type="text"
+            className="search-box"
+            style={{ flex: 1, minWidth: 0, fontSize: '12px' }}
+            placeholder={
+              commandsAvailable
+                ? `Quick reply to ${agent.name} (Enter to send)...`
+                : 'Quick reply requires Desktop or Live Bridge'
+            }
+            disabled={!commandsAvailable}
+            value={quickPrompt}
+            onChange={(e) => setQuickPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleQuickSend();
+              }
+            }}
+          />
+          {activeRunId ? (
+            <button
+              type="button"
+              className="btn"
+              style={{ color: '#ef4444', padding: '7px 11px' }}
+              onClick={handleStopQuickReply}
+            >
+              <Square size={12} /> {tr.chatStop}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn active"
+              style={{ padding: '7px 11px' }}
+              disabled={!commandsAvailable || !quickPrompt.trim()}
+              onClick={() => void handleQuickSend()}
+            >
+              <Send size={12} /> {tr.chatSend}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -2076,10 +2076,15 @@ export function App() {
         <TerminalFocusModal
           agent={terminalFocusAgent}
           lang={settings.language}
+          dataMode={dataMode}
+          commandsAvailable={commandsAvailable}
+          onRefresh={handleRefresh}
+          onToast={showToast}
           onClose={() => setTerminalFocusAgentId(null)}
           onOpenChat={(agentId) => {
             setSelectedAgentId(agentId);
             setSettings((prev) => ({ ...prev, showHudPanels: true }));
+            if (compactViewport) setMobileSheetTab('inspector');
             setRequestedTab('chat');
           }}
         />
