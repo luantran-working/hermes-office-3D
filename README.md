@@ -162,6 +162,8 @@ The legacy `HERMES_LABS_*` names are still accepted as a fallback.
 
 See [docs/preview-tailscale.md](docs/preview-tailscale.md) for Tailscale HTTPS serving and Android setup notes.
 
+> **Auto-update**: desktop builds check GitHub Releases on launch; open **Settings → System → Application Updates** to check, download and install a signed update in place. Each release ships `latest.json` + a `.sig` produced with the maintainer's minisign key.
+>
 > **Config files**: real env files (`.env`, `.env.local`, `.env.production`) are gitignored. Copy [`.env.example`](.env.example) → `.env.local` and set `VITE_BRIDGE_URL` only if you want to point the app at your own bridge. Never commit a private bridge hostname or token.
 
 ---
