@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -169,7 +169,7 @@ function CameraRig({
   );
 }
 
-export function LabScene({
+export const LabScene = memo(function LabScene({
   snapshot,
   theme,
   lang,
@@ -370,4 +370,4 @@ export function LabScene({
       {showPets && <LabPets theme={theme} onInteractPet={(pet) => onInteractSfx?.(pet)} />}
     </Canvas>
   );
-}
+});

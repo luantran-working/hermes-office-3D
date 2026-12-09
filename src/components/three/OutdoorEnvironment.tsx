@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import * as THREE from 'three';
@@ -371,7 +371,10 @@ function CitySkyline({ isDark }: { isDark: boolean }) {
   );
 }
 
-export function OutdoorEnvironment({ theme, weather = 'clear' }: OutdoorEnvironmentProps) {
+export const OutdoorEnvironment = memo(function OutdoorEnvironment({
+  theme,
+  weather = 'clear',
+}: OutdoorEnvironmentProps) {
   const isDark = theme === 'dark';
 
   const lawnColor = isDark ? '#0c1c16' : '#65a864';
@@ -535,4 +538,4 @@ export function OutdoorEnvironment({ theme, weather = 'clear' }: OutdoorEnvironm
       {weather === 'rain' && <OutdoorRain isDark={isDark} />}
     </group>
   );
-}
+});

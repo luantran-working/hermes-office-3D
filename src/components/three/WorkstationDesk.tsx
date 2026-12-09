@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -24,7 +24,7 @@ interface WorkstationDeskProps {
  * Detailed 65% mechanical keyboard with tilted aluminum case, sculpted keycaps,
  * RGB switch plate, artisan Esc/Enter/Spacebar keys, wrist rest, and coiled cable.
  */
-function MechanicalKeyboard({
+const MechanicalKeyboard = memo(function MechanicalKeyboard({
   accentColor,
   isActive,
   isDark,
@@ -195,9 +195,9 @@ function MechanicalKeyboard({
       </group>
     </group>
   );
-}
+});
 
-export function WorkstationDesk({
+export const WorkstationDesk = memo(function WorkstationDesk({
   agent,
   placement,
   selected,
@@ -699,4 +699,4 @@ export function WorkstationDesk({
       </group>
     </group>
   );
-}
+});

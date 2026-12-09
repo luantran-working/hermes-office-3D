@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { QuadraticBezierLine } from '@react-three/drei';
 import * as THREE from 'three';
@@ -88,7 +88,7 @@ function FlowBeam({
   );
 }
 
-export function DataFlowBeams({
+export const DataFlowBeams = memo(function DataFlowBeams({
   flows,
   placements,
   hasActiveCron = false,
@@ -152,4 +152,4 @@ export function DataFlowBeams({
       })}
     </group>
   );
-}
+});

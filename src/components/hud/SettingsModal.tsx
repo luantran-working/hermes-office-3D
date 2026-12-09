@@ -1,0 +1,728 @@
+import { Dispatch, SetStateAction } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import {
+  Activity,
+  Bell,
+  BellRing,
+  Clock,
+  CloudRain,
+  Compass,
+  EyeOff,
+  Gauge,
+  Image as ImageIcon,
+  Keyboard,
+  Maximize2,
+  MessageSquare,
+  Mic,
+  Minimize2,
+  Navigation,
+  PawPrint,
+  Plane,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  Server,
+  Settings,
+  Shield,
+  Sliders,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { Translations } from '../../utils/i18n';
+import { ensureNotificationPermission } from '../../utils/notifications';
+import {
+  DEFAULT_LAB_SETTINGS,
+  GraphicsQualitySetting,
+  LabSettings,
+} from '../../utils/settingsStorage';
+import {
+  describeBridgeBase,
+  persistBridgeBase,
+  persistBridgeToken,
+  resolveBridgeBase,
+  type DataMode,
+} from '../../utils/snapshotSource';
+import {
+  EnglishVoiceOption,
+  playDataTransmission,
+  playInteractionSfx,
+  playNotificationChime,
+  playTypingBurst,
+  speakAgentAnnouncement,
+  unlockAudioContext,
+} from '../../utils/soundEffects';
+import { buildEnglishVoiceLine } from '../../utils/voiceLines';
+
+interface SettingsModalProps {
+  tr: Translations;
+  settings: LabSettings;
+  setSettings: Dispatch<SetStateAction<LabSettings>>;
+  settingsTab: 'general' | 'audio' | 'system';
+  setSettingsTab: (t: 'general' | 'audio' | 'system') => void;
+  englishVoices: EnglishVoiceOption[];
+  typingVol: number;
+  dataFlowVol: number;
+  alertVol: number;
+  voiceVol: number;
+  desktopRuntime: boolean;
+  dataMode: DataMode;
+  hermesHome: string;
+  bridgeBase: string;
+  bridgeInput: string;
+  bridgeTokenInput: string;
+  desktopBridgeToken: string;
+  onChangeBridgeInput: (v: string) => void;
+  onChangeBridgeTokenInput: (v: string) => void;
+  onChangeDesktopBridgeToken: (v: string) => void;
+  onApplyBridge: () => void;
+  onToggleFullscreen: () => void;
+  onCaptureScreenshot: () => void;
+  onRefresh: () => void;
+  onToast: (msg: string) => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  tr,
+  settings,
+  setSettings,
+  settingsTab,
+  setSettingsTab,
+  englishVoices,
+  typingVol,
+  dataFlowVol,
+  alertVol,
+  voiceVol,
+  desktopRuntime,
+  dataMode,
+  hermesHome,
+  bridgeBase,
+  bridgeInput,
+  bridgeTokenInput,
+  desktopBridgeToken,
+  onChangeBridgeInput,
+  onChangeBridgeTokenInput,
+  onChangeDesktopBridgeToken,
+  onApplyBridge,
+  onToggleFullscreen,
+  onCaptureScreenshot,
+  onRefresh,
+  onToast,
+  onClose,
+}: SettingsModalProps) {
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div className="dialog-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="dialog-header">
+          <div className="settings-title">
+            <Settings size={15} color="#0ea5e9" />
+            {tr.settingsTitle}
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} title="Esc">
+            <X size={13} />
+          </button>
+        </div>
+
+        <div className="dialog-tabs">
+          <button
+            type="button"
+            className={`dialog-tab-btn ${settingsTab === 'general' ? 'active' : ''}`}
+            onClick={() => setSettingsTab('general')}
+          >
+            <Sliders size={13} /> {tr.tabSettingsGeneral}
+          </button>
+          <button
+            type="button"
+            className={`dialog-tab-btn ${settingsTab === 'audio' ? 'active' : ''}`}
+            onClick={() => setSettingsTab('audio')}
+          >
+            <Volume2 size={13} /> {tr.tabSettingsAudio}
+          </button>
+          <button
+            type="button"
+            className={`dialog-tab-btn ${settingsTab === 'system' ? 'active' : ''}`}
+            onClick={() => setSettingsTab('system')}
+          >
+            <Server size={13} /> {tr.tabSettingsSystem}
+          </button>
+        </div>
+
+        {settingsTab === 'general' && (
+          <>
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Plane size={14} color="#38bdf8" /> {tr.settingDrone}
+              </span>
+              <span className={`toggle-pill ${settings.showDrone ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() =>
+                setSettings((prev) => ({ ...prev, showAllBubbles: !prev.showAllBubbles }))
+              }
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <MessageSquare size={14} color="#818cf8" /> {tr.settingBubbles}
+              </span>
+              <span className={`toggle-pill ${settings.showAllBubbles ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, showPets: !prev.showPets }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
+              </span>
+              <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Compass size={14} color="#38bdf8" /> {tr.settingMinimap}
+              </span>
+              <span className={`toggle-pill ${settings.showMinimap ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <EyeOff size={14} color="#94a3b8" /> {tr.settingHideIdle}
+              </span>
+              <span className={`toggle-pill ${settings.hideIdle ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, followCam: !prev.followCam }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Navigation size={14} color="#10b981" /> {tr.settingFollowCam}
+              </span>
+              <span className={`toggle-pill ${settings.followCam ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={async () => {
+                const next = !settings.desktopNotifications;
+                if (next) {
+                  const ok = await ensureNotificationPermission();
+                  if (!ok) {
+                    onToast('OS notification permission denied');
+                    return;
+                  }
+                }
+                setSettings((prev) => ({ ...prev, desktopNotifications: next }));
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <BellRing size={14} color="#f59e0b" /> {tr.settingNotifications}
+              </span>
+              <span className={`toggle-pill ${settings.desktopNotifications ? 'on' : ''}`} />
+            </button>
+
+            <button type="button" className="setting-row" onClick={onToggleFullscreen}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {settings.fullscreen ? (
+                  <Minimize2 size={14} color="#38bdf8" />
+                ) : (
+                  <Maximize2 size={14} color="#38bdf8" />
+                )}{' '}
+                {tr.settingFullscreen}
+              </span>
+              <span className={`toggle-pill ${settings.fullscreen ? 'on' : ''}`} />
+            </button>
+
+            <div className="setting-row" style={{ cursor: 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Clock size={14} color="#38bdf8" /> {tr.settingThemeSchedule}
+              </span>
+              <div className="segmented-group">
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.themeSchedule === 'manual' ? 'active' : ''}`}
+                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                  onClick={() => setSettings((prev) => ({ ...prev, themeSchedule: 'manual' }))}
+                >
+                  {tr.scheduleManual}
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.themeSchedule === 'auto_clock' ? 'active' : ''}`}
+                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                  onClick={() => setSettings((prev) => ({ ...prev, themeSchedule: 'auto_clock' }))}
+                >
+                  {tr.scheduleAutoClock}
+                </button>
+              </div>
+            </div>
+
+            <div className="setting-row" style={{ cursor: 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <CloudRain size={14} color="#38bdf8" /> {tr.settingWeather}
+              </span>
+              <div className="segmented-group">
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.weatherEffect === 'clear' ? 'active' : ''}`}
+                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                  onClick={() => setSettings((prev) => ({ ...prev, weatherEffect: 'clear' }))}
+                >
+                  {tr.weatherClear}
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.weatherEffect === 'rain' ? 'active' : ''}`}
+                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                  onClick={() => setSettings((prev) => ({ ...prev, weatherEffect: 'rain' }))}
+                >
+                  {tr.weatherRain}
+                </button>
+              </div>
+            </div>
+
+            <div className="setting-row" style={{ cursor: 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Gauge size={14} color="#818cf8" /> {tr.settingGraphicsQuality}
+              </span>
+              <div className="segmented-group">
+                {(
+                  [
+                    ['auto', tr.qualityAuto],
+                    ['high', tr.qualityHigh],
+                    ['balanced', tr.qualityBalanced],
+                    ['lite', tr.qualityLite],
+                  ] as [GraphicsQualitySetting, string][]
+                ).map(([qKey, qLabel]) => (
+                  <button
+                    key={qKey}
+                    type="button"
+                    className={`seg-btn ${settings.graphicsQuality === qKey ? 'active' : ''}`}
+                    style={{ padding: '3px 7px', fontSize: '10.5px' }}
+                    onClick={() => setSettings((prev) => ({ ...prev, graphicsQuality: qKey }))}
+                  >
+                    {qLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="setting-row" style={{ cursor: 'default' }}>
+              <span>{tr.settingMaxDesks}</span>
+              <div className="segmented-group">
+                {([8, 12, 20] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`seg-btn mono ${settings.maxDesks === n ? 'active' : ''}`}
+                    style={{ padding: '3px 9px', fontSize: '11.5px' }}
+                    onClick={() => setSettings((prev) => ({ ...prev, maxDesks: n }))}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {settingsTab === 'audio' && (
+          <>
+            <div className="audio-card">
+              <div
+                className="audio-card-head"
+                onClick={() =>
+                  setSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+                }
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                  {settings.soundEnabled ? (
+                    <Volume2 size={14} color="#10b981" />
+                  ) : (
+                    <VolumeX size={14} color="#94a3b8" />
+                  )}
+                  {tr.settingSoundMaster}
+                </span>
+                <span className={`toggle-pill ${settings.soundEnabled ? 'on' : ''}`} />
+              </div>
+              <div className="volume-row">
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {tr.settingMasterVolume}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={settings.masterVolume}
+                  disabled={!settings.soundEnabled}
+                  className="volume-slider"
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, masterVolume: Number(e.target.value) }))
+                  }
+                />
+                <span className="volume-val mono">{settings.masterVolume}%</span>
+              </div>
+            </div>
+
+            {(
+              [
+                {
+                  enabledKey: 'typingSoundEnabled',
+                  volKey: 'typingVolume',
+                  label: tr.settingTypingSound,
+                  icon: <Keyboard size={14} color="#38bdf8" />,
+                },
+                {
+                  enabledKey: 'dataFlowSoundEnabled',
+                  volKey: 'dataFlowVolume',
+                  label: tr.settingDataFlowSound,
+                  icon: <Radio size={14} color="#818cf8" />,
+                },
+                {
+                  enabledKey: 'alertSoundEnabled',
+                  volKey: 'alertVolume',
+                  label: tr.settingAlertSound,
+                  icon: <Bell size={14} color="#f59e0b" />,
+                },
+                {
+                  enabledKey: 'voiceEnabled',
+                  volKey: 'voiceVolume',
+                  label: tr.settingVoiceSound,
+                  icon: <Mic size={14} color="#10b981" />,
+                },
+                {
+                  enabledKey: 'ambientSoundEnabled',
+                  volKey: 'ambientVolume',
+                  label: tr.settingAmbientSound,
+                  icon: <Activity size={14} color="#22d3ee" />,
+                },
+              ] as const
+            ).map((ch) => {
+              const isOn = settings[ch.enabledKey];
+              const vol = settings[ch.volKey];
+              return (
+                <div className="audio-card" key={ch.enabledKey}>
+                  <div
+                    className="audio-card-head"
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, [ch.enabledKey]: !prev[ch.enabledKey] }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {ch.icon} {ch.label}
+                    </span>
+                    <span className={`toggle-pill ${isOn ? 'on' : ''}`} />
+                  </div>
+                  <div className="volume-row">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={vol}
+                      disabled={!settings.soundEnabled || !isOn}
+                      className="volume-slider"
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, [ch.volKey]: Number(e.target.value) }))
+                      }
+                    />
+                    <span className="volume-val mono">{vol}%</span>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="audio-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-main)' }}>
+                  {tr.settingVoiceMode}
+                </span>
+                <div className="segmented-group">
+                  <button
+                    type="button"
+                    className={`seg-btn ${settings.voiceFilter === 'all' ? 'active' : ''}`}
+                    style={{ padding: '2px 8px', fontSize: '10.5px' }}
+                    onClick={() => setSettings((prev) => ({ ...prev, voiceFilter: 'all' }))}
+                  >
+                    {tr.voiceModeAll}
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${settings.voiceFilter === 'important' ? 'active' : ''}`}
+                    style={{ padding: '2px 8px', fontSize: '10.5px' }}
+                    onClick={() => setSettings((prev) => ({ ...prev, voiceFilter: 'important' }))}
+                  >
+                    {tr.voiceModeImportant}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-main)', flexShrink: 0 }}>
+                  {tr.settingVoiceActor}
+                </span>
+                <select
+                  className="search-box"
+                  style={{ flex: 1, minWidth: 0, padding: '3px 7px', fontSize: '11px' }}
+                  value={settings.voiceURI}
+                  disabled={!settings.soundEnabled || !settings.voiceEnabled}
+                  onChange={(e) => setSettings((prev) => ({ ...prev, voiceURI: e.target.value }))}
+                >
+                  <option value="">{tr.voiceActorAuto}</option>
+                  {englishVoices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="volume-row">
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', flexShrink: 0 }}>
+                  {tr.settingVoiceRate}
+                </span>
+                <input
+                  type="range"
+                  min={75}
+                  max={145}
+                  value={Math.round(settings.voiceRate * 100)}
+                  disabled={!settings.soundEnabled || !settings.voiceEnabled}
+                  className="volume-slider"
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, voiceRate: Number(e.target.value) / 100 }))
+                  }
+                />
+                <span className="volume-val mono">{settings.voiceRate.toFixed(2)}x</span>
+              </div>
+            </div>
+
+            <div className="audio-card">
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                {tr.testSoundsLabel}
+              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'center', padding: '5px 6px', fontSize: '11px' }}
+                  onClick={() => {
+                    unlockAudioContext();
+                    playTypingBurst(Math.max(0.4, typingVol || settings.masterVolume / 100), 3);
+                  }}
+                >
+                  {tr.btnTestKey}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'center', padding: '5px 6px', fontSize: '11px' }}
+                  onClick={() => {
+                    unlockAudioContext();
+                    playDataTransmission(Math.max(0.4, dataFlowVol || settings.masterVolume / 100));
+                  }}
+                >
+                  {tr.btnTestStream}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'center', padding: '5px 6px', fontSize: '11px' }}
+                  onClick={() => {
+                    unlockAudioContext();
+                    playNotificationChime('success', Math.max(0.5, alertVol));
+                    speakAgentAnnouncement(
+                      buildEnglishVoiceLine('sample'),
+                      Math.max(0.6, voiceVol || settings.masterVolume / 100),
+                      Math.floor(Math.random() * 10),
+                      {
+                        urgent: true,
+                        voiceURI: settings.voiceURI,
+                        voiceRate: settings.voiceRate,
+                      }
+                    );
+                  }}
+                >
+                  {tr.btnTestVoice}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'center', padding: '5px 6px', fontSize: '11px' }}
+                  onClick={() => {
+                    unlockAudioContext();
+                    playNotificationChime('error', Math.max(0.5, alertVol || settings.masterVolume / 100));
+                  }}
+                >
+                  {tr.btnTestError}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {settingsTab === 'system' && (
+          <>
+            {!desktopRuntime && (
+              <div
+                className="setting-row"
+                style={{
+                  cursor: 'default',
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  gap: '6px',
+                }}
+              >
+                <label htmlFor="bridge-url" style={{ fontSize: '12px' }}>
+                  Telemetry bridge (Tailscale)
+                </label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    id="bridge-url"
+                    className="search-box mono"
+                    style={{ flex: 1, minWidth: 0 }}
+                    value={bridgeInput}
+                    placeholder="https://may-cong-ty-iit.tail30ae8f.ts.net"
+                    onChange={(e) => onChangeBridgeInput(e.target.value)}
+                    onBlur={() => onChangeBridgeInput(resolveBridgeBase())}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '6px 10px' }}
+                    onClick={() => {
+                      persistBridgeBase(bridgeInput);
+                      persistBridgeToken(bridgeTokenInput);
+                      onApplyBridge();
+                      onClose();
+                    }}
+                  >
+                    Connect
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  className="search-box mono"
+                  value={bridgeTokenInput}
+                  placeholder="Bridge Access Token / PIN (optional)"
+                  onChange={(e) => onChangeBridgeTokenInput(e.target.value)}
+                />
+                <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                  Mode {dataMode.toUpperCase()} · {describeBridgeBase(bridgeBase)}
+                </span>
+              </div>
+            )}
+
+            {desktopRuntime && (
+              <>
+                <div
+                  className="setting-row"
+                  style={{ cursor: 'default', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}
+                >
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Hermes Home</span>
+                  <span className="mono" style={{ fontSize: '11px', wordBreak: 'break-all' }}>
+                    {hermesHome}
+                  </span>
+                </div>
+
+                <div
+                  className="setting-row"
+                  style={{
+                    cursor: 'default',
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    gap: '6px',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px' }}>
+                    <Shield size={13} color="#38bdf8" /> Remote Bridge Access Token (Optional)
+                  </span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <input
+                      type="password"
+                      className="search-box mono"
+                      style={{ flex: 1, minWidth: 0 }}
+                      value={desktopBridgeToken}
+                      placeholder="Leave empty for open Tailscale access"
+                      onChange={(e) => onChangeDesktopBridgeToken(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '6px 10px' }}
+                      onClick={() => {
+                        invoke('set_bridge_token', { token: desktopBridgeToken })
+                          .then(() => onToast('Updated remote bridge token'))
+                          .catch((err) => onToast(String(err)));
+                      }}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, justifyContent: 'center', padding: '8px' }}
+                onClick={() => {
+                  onCaptureScreenshot();
+                  onClose();
+                }}
+              >
+                <ImageIcon size={13} color="#38bdf8" /> {tr.settingScreenshot}
+              </button>
+
+              <button
+                type="button"
+                className="btn active"
+                style={{ flex: 1, justifyContent: 'center', padding: '8px' }}
+                onClick={() => {
+                  onRefresh();
+                  onClose();
+                }}
+              >
+                <RefreshCw size={13} /> {tr.settingRefreshNow}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="setting-row"
+              style={{ justifyContent: 'center', color: '#f59e0b', marginTop: '2px' }}
+              onClick={() => {
+                setSettings({
+                  ...DEFAULT_LAB_SETTINGS,
+                  language: settings.language,
+                  theme: settings.theme,
+                });
+                playInteractionSfx('click', 0.5);
+              }}
+            >
+              <RotateCcw size={13} /> {tr.settingResetDefaults}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

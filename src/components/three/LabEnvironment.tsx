@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -873,7 +873,7 @@ function RestroomPod({
   );
 }
 
-export function LabEnvironment({
+export const LabEnvironment = memo(function LabEnvironment({
   gateway,
   hostMetrics,
   activeCount,
@@ -1197,4 +1197,4 @@ export function LabEnvironment({
       {showDrone && <PatrolDrone />}
     </group>
   );
-}
+});

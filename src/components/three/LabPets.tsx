@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
@@ -333,7 +333,7 @@ function LabDog({
   );
 }
 
-export function LabPets({
+export const LabPets = memo(function LabPets({
   theme = 'dark',
   onInteractPet,
 }: {
@@ -346,4 +346,4 @@ export function LabPets({
       <LabDog theme={theme} onPetClick={() => onInteractPet?.('dog')} />
     </group>
   );
-}
+});

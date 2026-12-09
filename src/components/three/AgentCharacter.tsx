@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
@@ -111,7 +111,7 @@ function buildArrivalCurve(
   return dedupeCurvePoints(points);
 }
 
-export function AgentCharacter({
+export const AgentCharacter = memo(function AgentCharacter({
   agent,
   placement,
   selected,
@@ -740,4 +740,4 @@ export function AgentCharacter({
       )}
     </group>
   );
-}
+});

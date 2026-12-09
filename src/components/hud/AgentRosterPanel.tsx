@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { AlertTriangle, Cpu, EyeOff, Plus, Users, Wrench } from 'lucide-react';
 import { AgentNode } from '../../types/hermes';
 import { getTranslations, Language } from '../../utils/i18n';
@@ -20,7 +20,7 @@ interface AgentRosterPanelProps {
 
 type FilterMode = 'all' | 'active' | 'idle';
 
-export function AgentRosterPanel({
+export const AgentRosterPanel = memo(function AgentRosterPanel({
   agents,
   selectedAgentId,
   maxDesks,
@@ -265,4 +265,4 @@ export function AgentRosterPanel({
       </div>
     </div>
   );
-}
+});

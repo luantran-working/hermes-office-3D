@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity,
@@ -91,7 +91,7 @@ interface InspectorAndStreamPanelProps {
   commandsAvailable?: boolean;
 }
 
-export function InspectorAndStreamPanel({
+export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
   selectedAgent,
   agents,
   events,
@@ -1167,4 +1167,4 @@ export function InspectorAndStreamPanel({
       )}
     </div>
   );
-}
+});

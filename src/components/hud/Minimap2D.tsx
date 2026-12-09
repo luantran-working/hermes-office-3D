@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { Compass, X } from 'lucide-react';
 import * as THREE from 'three';
 import { AgentNode, CameraPreset, ThemeMode } from '../../types/hermes';
@@ -44,7 +44,7 @@ const LANDMARKS: Array<{
   { id: 'wc', x: -8.55, z: -5.5, w: 1.7, h: 2.1, label: 'WC', color: '#22d3ee', preset: 'overview' },
 ];
 
-export function Minimap2D({
+export const Minimap2D = memo(function Minimap2D({
   agents,
   selectedAgentId,
   livePositionsRef,
@@ -342,4 +342,4 @@ export function Minimap2D({
       />
     </div>
   );
-}
+});
