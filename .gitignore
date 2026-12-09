@@ -8,3 +8,7 @@ src-tauri/target/
 .env
 .env.*
 !.env.example
+
+# Local release outputs
+release-assets/
+build-release.log
