@@ -82,7 +82,7 @@ export const TopBar = memo(function TopBar({
         <div className="brand-badge" title={hermesHome}>
           <Boxes size={15} />
         </div>
-        <span className="brand-title">HERMES LABS</span>
+        <span className="brand-title">HERMES OFFICE 3D</span>
 
         <span
           className="pill"

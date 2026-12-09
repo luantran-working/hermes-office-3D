@@ -20,7 +20,7 @@ export async function exportAgentMarkdownReport(
   }
 
   const lines: string[] = [
-    `# Hermes Labs — Session Report: ${agent.name}`,
+    `# Hermes Office 3D — Session Report: ${agent.name}`,
     '',
     `- **Session ID**: \`${agent.id}\``,
     `- **Title**: ${agent.title || 'Untitled session'}`,
@@ -68,7 +68,7 @@ export async function exportAgentMarkdownReport(
 
   const mdContent = lines.join('\n');
   const safeId = agent.name.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 32) || 'session';
-  const fileName = `hermes-report-${safeId}-${Date.now()}.md`;
+  const fileName = `hermes-office-report-${safeId}-${Date.now()}.md`;
 
   if (dataMode === 'tauri') {
     const savedPath = await invoke<string>('save_session_report', {

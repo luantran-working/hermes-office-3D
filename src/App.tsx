@@ -792,7 +792,7 @@ export function App() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `hermes-lab-${Date.now()}.png`;
+        a.download = `hermes-office-3d-${Date.now()}.png`;
         a.click();
         URL.revokeObjectURL(url);
       }

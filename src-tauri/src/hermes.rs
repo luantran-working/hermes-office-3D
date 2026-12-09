@@ -2109,7 +2109,7 @@ pub fn toggle_cron_job_entry(job_id: &str, enabled: bool) -> Result<(), String> 
 
 pub fn save_lab_screenshot_png(bytes: &[u8]) -> Result<String, String> {
     let base_dir = if let Ok(profile) = std::env::var("USERPROFILE") {
-        PathBuf::from(profile).join("Pictures").join("HermesLabs")
+        PathBuf::from(profile).join("Pictures").join("HermesOffice3D")
     } else {
         resolve_hermes_home().join("cache").join("screenshots")
     };
@@ -2120,14 +2120,14 @@ pub fn save_lab_screenshot_png(bytes: &[u8]) -> Result<String, String> {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let dest = base_dir.join(format!("hermes-lab-{}.png", ms));
+    let dest = base_dir.join(format!("hermes-office-3d-{}.png", ms));
     fs::write(&dest, bytes).map_err(|e| format!("Failed to save screenshot: {}", e))?;
     Ok(dest.to_string_lossy().to_string())
 }
 
 pub fn save_session_report_md(file_name: &str, content: &str) -> Result<String, String> {
     let base_dir = if let Ok(profile) = std::env::var("USERPROFILE") {
-        PathBuf::from(profile).join("Documents").join("HermesLabs")
+        PathBuf::from(profile).join("Documents").join("HermesOffice3D")
     } else {
         resolve_hermes_home().join("cache").join("reports")
     };

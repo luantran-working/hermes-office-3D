@@ -1,4 +1,4 @@
-# Preview hermes-labs qua Tailscale
+# Preview Hermes Office 3D qua Tailscale
 
 Bản web (và app Android) không đọc được `~/.hermes` vì chúng chạy ngoài tiến trình desktop.
 App desktop vì vậy mở một **telemetry bridge** HTTP nội bộ, còn frontend tự chọn nguồn dữ liệu:

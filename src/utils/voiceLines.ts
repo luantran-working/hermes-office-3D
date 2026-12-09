@@ -169,14 +169,14 @@ export function buildEnglishVoiceLine(
 
     case 'pet_cat':
       return pickVariant(scenario, [
-        `Mittens says hello from the lab aisle.`,
-        `Purring along nicely inside Hermes Labs.`,
+        `Mittens says hello from the office aisle.`,
+        `Purring along nicely inside Hermes Office 3D.`,
         `The office tabby is keeping an eye on the workstations.`,
       ]);
 
     case 'pet_dog':
       return pickVariant(scenario, [
-        `Buddy is patrolling the lab hallway.`,
+        `Buddy is patrolling the office hallway.`,
         `Woof! Good boy checking on all workstations.`,
         `Office pup reporting zero bugs in the aisle.`,
       ]);

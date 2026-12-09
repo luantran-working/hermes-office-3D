@@ -189,7 +189,7 @@ fn show_main_window(app: &AppHandle) {
 
 #[cfg(desktop)]
 fn setup_system_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show_item = MenuItemBuilder::with_id("show", "Show Hermes Labs 3D").build(app)?;
+    let show_item = MenuItemBuilder::with_id("show", "Show Hermes Office 3D").build(app)?;
     let hide_item = MenuItemBuilder::with_id("hide", "Hide to Tray").build(app)?;
     let quit_item = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
     let menu = MenuBuilder::new(app)
@@ -198,7 +198,7 @@ fn setup_system_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
-        .tooltip("Hermes Labs 3D")
+        .tooltip("Hermes Office 3D")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main_window(app),
             "hide" => {
@@ -242,7 +242,7 @@ fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
                 .filter(|a| matches!(a.status.as_str(), "thinking" | "tool_use" | "working"))
                 .count();
             let err_cnt = snapshot.agents.iter().filter(|a| a.has_error).count();
-            let tip = format!("Hermes Labs 3D — {} active · {} err", active, err_cnt);
+            let tip = format!("Hermes Office 3D — {} active · {} err", active, err_cnt);
             let _ = tray.set_tooltip(Some(&tip));
         }
 

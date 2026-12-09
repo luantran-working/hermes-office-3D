@@ -1,8 +1,8 @@
 [package]
 name = "hermes-labs"
 version = "0.1.0"
-description = "3D Observatory for local Hermes Agents"
-authors = ["Hermes Labs"]
+description = "Hermes Office 3D — Multi-Agent 3D Observatory for Hermes"
+authors = ["Hermes Office 3D"]
 edition = "2021"
 
 [lib]

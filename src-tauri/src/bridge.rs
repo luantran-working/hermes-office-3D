@@ -1,5 +1,5 @@
 //! Local HTTP/SSE telemetry & remote-control bridge so web/mobile clients
-//! over Tailscale can inspect Hermes Labs 3D and optionally send chat/tasks.
+//! over Tailscale can inspect Hermes Office 3D and optionally send chat/tasks.
 //!
 //! Endpoints:
 //!   GET  /api/health                  -> {"ok":true,"version":"...","auth_required":bool,"remote_control":true}

@@ -969,7 +969,7 @@ export const LabEnvironment = memo(function LabEnvironment({
           anchorY="middle"
           letterSpacing={0.07}
         >
-          HERMES LABS // MULTI-AGENT OBSERVATORY
+          HERMES OFFICE 3D // MULTI-AGENT OBSERVATORY
         </Text>
 
         {/* Transparent Panoramic Glass Window looking out to Trees & Sky */}
