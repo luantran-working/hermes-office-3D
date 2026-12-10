@@ -39,6 +39,10 @@ export interface Translations {
   settingVoiceSound: string;
   settingAmbientSound: string;
   settingFollowCam: string;
+  settingAutoFocus: string;
+  autoFocusOff: string;
+  autoFocusErrors: string;
+  autoFocusTasks: string;
   settingGraphicsQuality: string;
   qualityAuto: string;
   qualityHigh: string;
@@ -268,6 +272,10 @@ const EN: Translations = {
   settingVoiceSound: 'Employee Voice (TTS)',
   settingAmbientSound: 'Gateway Core Ambience',
   settingFollowCam: 'Follow-Cam on Focus',
+  settingAutoFocus: 'Auto-Focus on Activity',
+  autoFocusOff: 'Off',
+  autoFocusErrors: 'Errors',
+  autoFocusTasks: 'Tasks',
   settingGraphicsQuality: '3D Quality',
   qualityAuto: 'Auto',
   qualityHigh: 'High',
@@ -491,6 +499,10 @@ const VI: Translations = {
   settingVoiceSound: 'Giọng nói nhân viên',
   settingAmbientSound: 'Âm nền Ngày / Đêm',
   settingFollowCam: 'Camera đi theo nhân viên',
+  settingAutoFocus: 'Tự focus khi có việc',
+  autoFocusOff: 'Tắt',
+  autoFocusErrors: 'Chỉ lỗi',
+  autoFocusTasks: 'Việc mới',
   settingGraphicsQuality: 'Chất lượng đồ họa 3D',
   qualityAuto: 'Tự động',
   qualityHigh: 'Cao',

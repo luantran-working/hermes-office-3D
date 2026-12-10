@@ -5,6 +5,8 @@ export type GraphicsQualitySetting = 'auto' | 'high' | 'balanced' | 'lite';
 export type VoiceFilterSetting = 'all' | 'important';
 export type ThemeScheduleSetting = 'manual' | 'auto_clock';
 export type WeatherEffectSetting = 'clear' | 'rain';
+/** When the camera should jump to an employee on its own. */
+export type AutoFocusAgentSetting = 'off' | 'errors' | 'tasks';
 
 export interface LabSettings {
   language: Language;
@@ -17,6 +19,7 @@ export interface LabSettings {
   showPets: boolean;
   showMinimap: boolean;
   followCam: boolean;
+  autoFocusAgent: AutoFocusAgentSetting;
   graphicsQuality: GraphicsQualitySetting;
   desktopNotifications: boolean;
   soundEnabled: boolean;
@@ -56,6 +59,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   showPets: true,
   showMinimap: true,
   followCam: true,
+  autoFocusAgent: 'tasks',
   graphicsQuality: 'auto',
   desktopNotifications: false,
   soundEnabled: true,
@@ -122,6 +126,12 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.followCam === 'boolean'
           ? parsed.followCam
           : DEFAULT_LAB_SETTINGS.followCam,
+      autoFocusAgent:
+        parsed.autoFocusAgent === 'off' ||
+        parsed.autoFocusAgent === 'errors' ||
+        parsed.autoFocusAgent === 'tasks'
+          ? parsed.autoFocusAgent
+          : DEFAULT_LAB_SETTINGS.autoFocusAgent,
       graphicsQuality:
         parsed.graphicsQuality === 'high' ||
         parsed.graphicsQuality === 'balanced' ||

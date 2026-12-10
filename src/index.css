@@ -109,6 +109,7 @@ textarea {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 1 1 auto;
   flex-wrap: nowrap;
   overflow: hidden;
 }
@@ -134,9 +135,10 @@ textarea {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -451,6 +453,53 @@ textarea {
 .stat-item strong {
   color: var(--text-main);
   font-weight: 600;
+}
+
+.shortcuts-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   HUD responsive — keep both bars on one readable line in narrow desktop
+   windows (the compact layout only kicks in below 900px).
+--------------------------------------------------------------------------- */
+@media (max-width: 1340px) {
+  .bottom-bar .shortcuts-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 1240px) {
+  .top-bar .seg-btn {
+    gap: 0;
+    font-size: 0;
+    padding: 5px 9px;
+    justify-content: center;
+  }
+
+  .top-bar .seg-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .top-bar .brand-group {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 1150px) {
+  .top-bar .token-rate {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .top-bar .brand-title {
+    display: none;
+  }
 }
 
 .bubble-3d {
@@ -983,6 +1032,10 @@ textarea {
 
 .app-shell.compact .bottom-bar {
   padding: 6px 10px;
+}
+
+.app-shell.compact .bottom-bar .shortcuts-hint {
+  display: none;
 }
 
 .app-shell.compact .bottom-bar .stats-row {

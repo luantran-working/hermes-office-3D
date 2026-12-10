@@ -76,4 +76,13 @@ describe('settingsStorage', () => {
     installStorage({ [NEW_KEY]: '{not-json' });
     expect(loadLabSettings()).toEqual(DEFAULT_LAB_SETTINGS);
   });
+
+  it('keeps a valid auto-focus mode and rejects unknown ones', () => {
+    installStorage({ [NEW_KEY]: JSON.stringify({ autoFocusAgent: 'errors' }) });
+    expect(loadLabSettings().autoFocusAgent).toBe('errors');
+
+    installStorage({ [NEW_KEY]: JSON.stringify({ autoFocusAgent: 'sometimes' }) });
+    expect(loadLabSettings().autoFocusAgent).toBe(DEFAULT_LAB_SETTINGS.autoFocusAgent);
+    expect(DEFAULT_LAB_SETTINGS.autoFocusAgent).toBe('tasks');
+  });
 });

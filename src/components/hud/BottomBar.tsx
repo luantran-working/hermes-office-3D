@@ -66,9 +66,7 @@ export const BottomBar = memo(function BottomBar({
         )}
       </div>
 
-      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-        {tr.shortcutsHint}
-      </div>
+      <div className="shortcuts-hint">{tr.shortcutsHint}</div>
     </div>
   );
 });

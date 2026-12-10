@@ -8,6 +8,7 @@ import {
   CloudRain,
   Compass,
   EyeOff,
+  Focus,
   Gauge,
   Image as ImageIcon,
   Keyboard,
@@ -34,6 +35,7 @@ import type { Translations } from '../../utils/i18n';
 import { ensureNotificationPermission } from '../../utils/notifications';
 import {
   DEFAULT_LAB_SETTINGS,
+  AutoFocusAgentSetting,
   GraphicsQualitySetting,
   LabSettings,
 } from '../../utils/settingsStorage';
@@ -286,6 +288,36 @@ export function SettingsModal({
               </span>
               <span className={`toggle-pill ${settings.followCam ? 'on' : ''}`} />
             </button>
+
+            <div className="setting-row" style={{ cursor: 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Focus size={14} color="#f472b6" /> {tr.settingAutoFocus}
+              </span>
+              <div
+                className="segmented-group"
+                role="group"
+                aria-label={tr.settingAutoFocus}
+              >
+                {(
+                  [
+                    ['off', tr.autoFocusOff],
+                    ['errors', tr.autoFocusErrors],
+                    ['tasks', tr.autoFocusTasks],
+                  ] as [AutoFocusAgentSetting, string][]
+                ).map(([modeKey, modeLabel]) => (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    className={`seg-btn ${settings.autoFocusAgent === modeKey ? 'active' : ''}`}
+                    aria-pressed={settings.autoFocusAgent === modeKey}
+                    style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                    onClick={() => setSettings((prev) => ({ ...prev, autoFocusAgent: modeKey }))}
+                  >
+                    {modeLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <button
               type="button"

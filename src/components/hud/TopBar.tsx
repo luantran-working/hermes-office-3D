@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Languages,
+  Map,
   Moon,
   RotateCw,
   Search,
@@ -142,7 +143,9 @@ export const TopBar = memo(function TopBar({
           <Cpu size={11} />
           <span>{liveTokens.toLocaleString('en-US')}</span>
           {tokensPerSec > 0 && (
-            <span style={{ color: '#10b981', fontSize: '10px' }}>+{tokensPerSec}/s</span>
+            <span className="token-rate" style={{ color: '#10b981', fontSize: '10px' }}>
+              +{tokensPerSec}/s
+            </span>
           )}
         </button>
 
@@ -163,7 +166,8 @@ export const TopBar = memo(function TopBar({
             type="button"
             className={`seg-btn ${cameraPreset === 'overview' ? 'active' : ''}`}
             onClick={() => onCameraPreset('overview')}
-            title="1"
+            title={`${tr.camOverview} (1)`}
+            aria-label={`${tr.camOverview} (1)`}
           >
             <Camera size={12} /> {tr.camOverview}
           </button>
@@ -171,15 +175,17 @@ export const TopBar = memo(function TopBar({
             type="button"
             className={`seg-btn ${cameraPreset === 'top' ? 'active' : ''}`}
             onClick={() => onCameraPreset('top')}
-            title="2"
+            title={`${tr.camTop} (2)`}
+            aria-label={`${tr.camTop} (2)`}
           >
-            {tr.camTop}
+            <Map size={12} /> {tr.camTop}
           </button>
           <button
             type="button"
             className={`seg-btn ${cameraPreset === 'core' ? 'active' : ''}`}
             onClick={() => onCameraPreset('core')}
-            title="3"
+            title={`${tr.camCore} (3)`}
+            aria-label={`${tr.camCore} (3)`}
           >
             <Server size={12} /> {tr.camCore}
           </button>
@@ -187,7 +193,8 @@ export const TopBar = memo(function TopBar({
             type="button"
             className={`seg-btn ${cameraPreset === 'telemetry' ? 'active' : ''}`}
             onClick={() => onCameraPreset('telemetry')}
-            title="4"
+            title={`${tr.camTokens} (4)`}
+            aria-label={`${tr.camTokens} (4)`}
           >
             <Cpu size={12} /> {tr.camTokens}
           </button>
@@ -195,7 +202,8 @@ export const TopBar = memo(function TopBar({
             type="button"
             className={`seg-btn ${cameraPreset === 'cron' ? 'active' : ''}`}
             onClick={() => onCameraPreset('cron')}
-            title="5"
+            title={`${tr.camCron} (5)`}
+            aria-label={`${tr.camCron} (5)`}
           >
             <CalendarClock size={12} /> {tr.camCron}
           </button>
