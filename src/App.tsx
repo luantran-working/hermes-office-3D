@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -16,9 +16,17 @@ import { TopBar } from './components/hud/TopBar';
 import { BottomBar } from './components/hud/BottomBar';
 import { SettingsModal } from './components/hud/SettingsModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LabScene } from './components/three/LabScene';
+import { UpdateDialog } from './components/hud/UpdateDialog';
 import { getTranslations } from './utils/i18n';
 import { dispatchOsNotification } from './utils/notifications';
 import { checkForUpdate } from './utils/updater';
+import {
+  readDismissedUpdateVersion,
+  shouldPromptUpdate,
+  writeDismissedUpdateVersion,
+  type AvailableUpdate,
+} from './utils/updatePrompt';
 import { useLabSettings } from './hooks/useLabSettings';
 import { useVoiceAnnouncer } from './hooks/useVoiceAnnouncer';
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
@@ -80,11 +88,9 @@ const EMPTY_SNAPSHOT: LabSnapshot = {
   collected_at: 0,
 };
 
-// The 3D scene pulls in three.js + @react-three/fiber (~1.1 MB), so it is
-// code-split and only fetched once the shell has painted.
-const LabScene = lazy(() =>
-  import('./components/three/LabScene').then((module) => ({ default: module.LabScene }))
-);
+// The 3D scene is imported eagerly (see the import block): a lazy chunk
+// silently stalled the WebView2 build (Suspense fallback forever, no error), so
+// reliability wins over the ~85 kB the split saved.
 
 export function App() {
   const { settings, setSettings } = useLabSettings();
@@ -103,6 +109,21 @@ export function App() {
   >(null);
   const [launchRequest, setLaunchRequest] = useState<ChatLaunchRequest | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<AvailableUpdate | null>(null);
+
+  // Dev-only probe so the update dialog can be inspected without a real
+  // release: open the dev server with ?update=1.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (!new URLSearchParams(window.location.search).has('update')) return;
+    setPendingUpdate({
+      status: 'available',
+      version: '0.1.6',
+      currentVersion: '0.1.5',
+      notes: 'Fix: the 3D office now loads reliably on every launch\nNew: this update dialog appears as soon as a newer build is published',
+      update: {} as AvailableUpdate['update'],
+    });
+  }, []);
 
   const captureFnRef = useRef<(() => Promise<Blob | null>) | null>(null);
   const livePositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
@@ -141,25 +162,27 @@ export function App() {
     }, 3500);
   }, []);
 
-  // Silent update probe on launch: only surfaces a toast when a newer build exists.
+  // Launch-time update probe: shows the update dialog when a newer build is
+  // published (once per version — "Later" is remembered).
   useEffect(() => {
     if (!desktopRuntime) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       checkForUpdate()
         .then((result) => {
-          if (cancelled || result.status !== 'available') return;
-          showToast(tr.settingUpdateAvailable(result.version));
+          if (cancelled) return;
+          if (!shouldPromptUpdate(result, readDismissedUpdateVersion())) return;
+          setPendingUpdate(result);
         })
         .catch(() => {
           // offline / updater endpoint unreachable — stay quiet on startup
         });
-    }, 4000);
+    }, 1500);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [desktopRuntime, showToast, tr]);
+  }, [desktopRuntime]);
 
   useEffect(() => {
     if (!desktopRuntime) return;
@@ -934,41 +957,33 @@ export function App() {
       {/* Fullscreen 3D Lab Viewport */}
       <div className="canvas-layer">
         <ErrorBoundary language={settings.language} scope="3D scene">
-          <Suspense
-            fallback={
-              <div className="canvas-loading" role="status" aria-live="polite">
-                {tr.loadingScene}
-              </div>
-            }
-          >
-            <LabScene
-          snapshot={snapshot}
-          theme={effectiveTheme}
-          lang={settings.language}
-          selectedAgentId={selectedAgentId}
-          projectFilter={projectFilter}
-          onSelectAgent={handleSelectAgent}
-          onInspectTerminal={handleInspectTerminal}
-          onFocusTelemetry={handleFocusTelemetry}
-          onFocusCron={handleFocusCron}
-          onFocusKanban={handleFocusKanban}
-          onFocusCore={handleFocusCore}
-          onInteractBookshelf={handleInteractBookshelf}
-          onInteractSfx={handleInteractSfx}
-          onAgentBreak={handleAgentBreak}
-          onRegisterCapture={handleRegisterCapture}
-          showAllBubbles={settings.showAllBubbles && !compactViewport}
-          showDrone={settings.showDrone}
-          showPets={settings.showPets}
-          followCam={settings.followCam}
-          weather={settings.weatherEffect}
-          livePositionsRef={livePositionsRef}
-          autoRotate={settings.autoRotate}
-          hideIdle={settings.hideIdle}
-          cameraPreset={cameraPreset}
-          quality={sceneQuality}
-            />
-          </Suspense>
+          <LabScene
+            snapshot={snapshot}
+            theme={effectiveTheme}
+            lang={settings.language}
+            selectedAgentId={selectedAgentId}
+            projectFilter={projectFilter}
+            onSelectAgent={handleSelectAgent}
+            onInspectTerminal={handleInspectTerminal}
+            onFocusTelemetry={handleFocusTelemetry}
+            onFocusCron={handleFocusCron}
+            onFocusKanban={handleFocusKanban}
+            onFocusCore={handleFocusCore}
+            onInteractBookshelf={handleInteractBookshelf}
+            onInteractSfx={handleInteractSfx}
+            onAgentBreak={handleAgentBreak}
+            onRegisterCapture={handleRegisterCapture}
+            showAllBubbles={settings.showAllBubbles && !compactViewport}
+            showDrone={settings.showDrone}
+            showPets={settings.showPets}
+            followCam={settings.followCam}
+            weather={settings.weatherEffect}
+            livePositionsRef={livePositionsRef}
+            autoRotate={settings.autoRotate}
+            hideIdle={settings.hideIdle}
+            cameraPreset={cameraPreset}
+            quality={sceneQuality}
+          />
         </ErrorBoundary>
       </div>
 
@@ -1084,6 +1099,18 @@ export function App() {
         >
           {toast}
         </div>
+      )}
+
+      {pendingUpdate && (
+        <UpdateDialog
+          tr={tr}
+          update={pendingUpdate}
+          onDismiss={() => {
+            writeDismissedUpdateVersion(pendingUpdate.version);
+            setPendingUpdate(null);
+          }}
+          onToast={showToast}
+        />
       )}
 
       {settingsOpen && (

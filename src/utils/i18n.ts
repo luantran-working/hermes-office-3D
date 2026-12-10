@@ -104,6 +104,11 @@ export interface Translations {
   settingUpdateProgress: (percent: number) => string;
   settingUpdateRestart: string;
   settingUpdateError: (msg: string) => string;
+  updatePromptTitle: string;
+  updatePromptBody: (version: string, currentVersion: string) => string;
+  updatePromptNotes: string;
+  updatePromptLater: string;
+  updatePromptNow: string;
   allProjects: string;
   newTaskBtn: string;
   newModalTitle: string;
@@ -322,6 +327,12 @@ const EN: Translations = {
   settingUpdateProgress: (percent) => `Downloading… ${percent}%`,
   settingUpdateRestart: 'Restarting to finish the update…',
   settingUpdateError: (msg) => `Update failed: ${msg}`,
+  updatePromptTitle: 'Update available',
+  updatePromptBody: (version, currentVersion) =>
+    `Version ${version} is ready — you are running ${currentVersion}. Install it now for the latest fixes?`,
+  updatePromptNotes: "What's new",
+  updatePromptLater: 'Later',
+  updatePromptNow: 'Update now',
   allProjects: 'All Projects',
   newTaskBtn: 'New',
   newModalTitle: 'Launch Agent / Kanban Task',
@@ -532,6 +543,12 @@ const VI: Translations = {
   settingUpdateProgress: (percent) => `Đang tải… ${percent}%`,
   settingUpdateRestart: 'Khởi động lại để hoàn tất cập nhật…',
   settingUpdateError: (msg) => `Cập nhật thất bại: ${msg}`,
+  updatePromptTitle: 'Có bản cập nhật mới',
+  updatePromptBody: (version, currentVersion) =>
+    `Phiên bản ${version} đã sẵn sàng — anh đang dùng ${currentVersion}. Cập nhật ngay để nhận bản sửa lỗi mới nhất?`,
+  updatePromptNotes: 'Có gì mới',
+  updatePromptLater: 'Để sau',
+  updatePromptNow: 'Cập nhật ngay',
   allProjects: 'Tất cả dự án',
   newTaskBtn: 'Tạo mới',
   newModalTitle: 'Khởi chạy Agent / Tạo Task Kanban',
