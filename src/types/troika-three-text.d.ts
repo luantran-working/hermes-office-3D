@@ -21,4 +21,14 @@ declare module 'troika-three-text' {
     options: { font?: string; characters?: string | string[]; sdfGlyphSize?: number },
     callback?: () => void
   ): void;
+
+  export function configureTextBuilder(config: {
+    defaultFontURL?: string | null;
+    unicodeFontsURL?: string | null;
+    sdfGlyphSize?: number;
+    sdfMargin?: number;
+    sdfExponent?: number;
+    textureWidth?: number;
+    useWorker?: boolean;
+  }): void;
 }
