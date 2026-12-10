@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { RoundedBox, Text } from '@react-three/drei';
+import { RoundedBox } from '@react-three/drei';
+import { SceneText } from './SceneText';
 import * as THREE from 'three';
 import { AgentNode, ThemeMode } from '../../types/hermes';
 import { Language } from '../../utils/i18n';
@@ -608,7 +609,7 @@ export const WorkstationDesk = memo(function WorkstationDesk({
       </group>
 
       {/* Desk & Project Label */}
-      <Text
+      <SceneText
         position={[0.62, 0.78, 0.39]}
         rotation={[-Math.PI / 2, 0, 0]}
         fontSize={0.072}
@@ -617,9 +618,9 @@ export const WorkstationDesk = memo(function WorkstationDesk({
         anchorY="middle"
       >
         {placement.deskLabel}
-      </Text>
+      </SceneText>
       {agent.project_name && (
-        <Text
+        <SceneText
           position={[-0.45, 0.78, 0.39]}
           rotation={[-Math.PI / 2, 0, 0]}
           fontSize={0.068}
@@ -628,7 +629,7 @@ export const WorkstationDesk = memo(function WorkstationDesk({
           anchorY="middle"
         >
           {agent.project_name.slice(0, 16)}
-        </Text>
+        </SceneText>
       )}
 
       {/* Detailed Ergonomic Chair with 5-Star Base, Casters, Armrests & Headrest */}

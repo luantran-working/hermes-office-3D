@@ -18,6 +18,7 @@ import { SettingsModal } from './components/hud/SettingsModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LabScene } from './components/three/LabScene';
 import { UpdateDialog } from './components/hud/UpdateDialog';
+import { SceneHealthOverlay } from './components/hud/SceneHealthOverlay';
 import { getTranslations } from './utils/i18n';
 import { dispatchOsNotification } from './utils/notifications';
 import { checkForUpdate } from './utils/updater';
@@ -110,6 +111,7 @@ export function App() {
   const [launchRequest, setLaunchRequest] = useState<ChatLaunchRequest | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<AvailableUpdate | null>(null);
+  const [sceneReady, setSceneReady] = useState(false);
 
   // Dev-only probe so the update dialog can be inspected without a real
   // release: open the dev server with ?update=1.
@@ -803,6 +805,7 @@ export function App() {
   const handleRegisterCapture = useCallback((fn: () => Promise<Blob | null>) => {
     captureFnRef.current = fn;
   }, []);
+  const handleSceneReady = useCallback(() => setSceneReady(true), []);
   const handleClearSelection = useCallback(() => {
     setSelectedAgentId(null);
     handleCameraPreset('overview');
@@ -973,6 +976,7 @@ export function App() {
             onInteractSfx={handleInteractSfx}
             onAgentBreak={handleAgentBreak}
             onRegisterCapture={handleRegisterCapture}
+            onSceneReady={handleSceneReady}
             showAllBubbles={settings.showAllBubbles && !compactViewport}
             showDrone={settings.showDrone}
             showPets={settings.showPets}
@@ -985,9 +989,8 @@ export function App() {
             quality={sceneQuality}
           />
         </ErrorBoundary>
+        <SceneHealthOverlay tr={tr} sceneReady={sceneReady} />
       </div>
-
-      {/* Glassmorphic Telemetry HUD */}
       <div className="hud-layer">
         <TopBar
           tr={tr}

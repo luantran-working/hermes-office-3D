@@ -39,6 +39,8 @@ interface LabSceneProps {
   onInteractSfx?: (kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core') => void;
   onAgentBreak?: (kind: 'coffee' | 'restroom', agent: AgentNode) => void;
   onRegisterCapture?: (fn: () => Promise<Blob | null>) => void;
+  /** Fired once the WebGL renderer exists — used by the health overlay. */
+  onSceneReady?: () => void;
   showAllBubbles: boolean;
   showDrone: boolean;
   showPets: boolean;
@@ -185,6 +187,7 @@ export const LabScene = memo(function LabScene({
   onInteractSfx,
   onAgentBreak,
   onRegisterCapture,
+  onSceneReady,
   showAllBubbles,
   showDrone,
   showPets,
@@ -244,6 +247,7 @@ export const LabScene = memo(function LabScene({
             gl.domElement.toBlob((blob) => resolve(blob), 'image/png');
           });
         });
+        onSceneReady?.();
       }}
       onPointerMissed={() => onSelectAgent(null)}
     >

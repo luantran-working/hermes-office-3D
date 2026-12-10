@@ -4,6 +4,7 @@ import '@fontsource-variable/onest';
 import '@fontsource-variable/geist-mono';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { installDiagnostics } from './utils/diagnostics';
 import './index.css';
 
 /**
@@ -25,6 +26,8 @@ function initialLanguage(): 'en' | 'vi' {
     return 'en';
   }
 }
+
+installDiagnostics();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -1,6 +1,7 @@
 import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { RoundedBox, Text } from '@react-three/drei';
+import { RoundedBox } from '@react-three/drei';
+import { SceneText } from './SceneText';
 import * as THREE from 'three';
 import {
   AgentNode,
@@ -710,7 +711,7 @@ function GatewayCore({
         distance={10.5}
       />
 
-      <Text
+      <SceneText
         position={[0, 3.25, 0]}
         fontSize={0.22}
         color={theme === 'dark' ? '#e0f2fe' : '#0f172a'}
@@ -718,7 +719,7 @@ function GatewayCore({
         anchorY="middle"
       >
         {`HERMES GATEWAY ${gateway.running ? 'ONLINE' : 'OFFLINE'}`}
-      </Text>
+      </SceneText>
     </group>
   );
 }
@@ -793,7 +794,7 @@ function RestroomPod({
       <RoundedBox args={[0.14, 0.24, 2.15]} radius={0.03} position={[0.85, 2.12, 0]}>
         <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
       </RoundedBox>
-      <Text
+      <SceneText
         position={[0.94, 2.12, 0.45]}
         rotation={[0, Math.PI / 2, 0]}
         fontSize={0.14}
@@ -802,7 +803,7 @@ function RestroomPod({
         anchorY="middle"
       >
         {lang === 'vi' ? 'WC' : 'WC'}
-      </Text>
+      </SceneText>
       <mesh position={[0.93, 2.12, 0.12]}>
         <sphereGeometry args={[0.04, 12, 12]} />
         <meshStandardMaterial
@@ -961,7 +962,7 @@ export const LabEnvironment = memo(function LabEnvironment({
           </mesh>
         )}
 
-        <Text
+        <SceneText
           position={[0, 4.12, 0.15]}
           fontSize={0.3}
           color={isDark ? '#7dd3fc' : '#0369a1'}
@@ -970,7 +971,7 @@ export const LabEnvironment = memo(function LabEnvironment({
           letterSpacing={0.07}
         >
           HERMES OFFICE 3D // MULTI-AGENT OBSERVATORY
-        </Text>
+        </SceneText>
 
         {/* Transparent Panoramic Glass Window looking out to Trees & Sky */}
         <group position={[-5.4, 2.05, 0]}>

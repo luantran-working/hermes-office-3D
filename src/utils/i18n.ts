@@ -109,6 +109,13 @@ export interface Translations {
   updatePromptNotes: string;
   updatePromptLater: string;
   updatePromptNow: string;
+  diagTitle: string;
+  diagSceneStuck: string;
+  diagWebglFail: string;
+  diagNoErrors: string;
+  diagCopy: string;
+  diagCopied: string;
+  diagClose: string;
   allProjects: string;
   newTaskBtn: string;
   newModalTitle: string;
@@ -333,6 +340,13 @@ const EN: Translations = {
   updatePromptNotes: "What's new",
   updatePromptLater: 'Later',
   updatePromptNow: 'Update now',
+  diagTitle: 'Runtime errors captured',
+  diagSceneStuck: 'The 3D office did not start',
+  diagWebglFail: 'WebGL is unavailable in this window, so the 3D scene cannot render.',
+  diagNoErrors: 'No error message was captured — copy this report for support.',
+  diagCopy: 'Copy diagnostics',
+  diagCopied: 'Copied to clipboard',
+  diagClose: 'Dismiss',
   allProjects: 'All Projects',
   newTaskBtn: 'New',
   newModalTitle: 'Launch Agent / Kanban Task',
@@ -549,6 +563,13 @@ const VI: Translations = {
   updatePromptNotes: 'Có gì mới',
   updatePromptLater: 'Để sau',
   updatePromptNow: 'Cập nhật ngay',
+  diagTitle: 'Có lỗi khi chạy ứng dụng',
+  diagSceneStuck: 'Văn phòng 3D không khởi động được',
+  diagWebglFail: 'Cửa sổ này không có WebGL nên không thể dựng cảnh 3D.',
+  diagNoErrors: 'Không bắt được thông báo lỗi — hãy sao chép báo cáo này để gửi hỗ trợ.',
+  diagCopy: 'Sao chép chẩn đoán',
+  diagCopied: 'Đã sao chép',
+  diagClose: 'Đóng',
   allProjects: 'Tất cả dự án',
   newTaskBtn: 'Tạo mới',
   newModalTitle: 'Khởi chạy Agent / Tạo Task Kanban',
