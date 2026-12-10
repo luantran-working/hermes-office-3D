@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useEffect, useState } from 'react';
+import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity,
@@ -53,7 +53,8 @@ import {
   speakAgentAnnouncement,
   unlockAudioContext,
 } from '../../utils/soundEffects';
-import { buildEnglishVoiceLine } from '../../utils/voiceLines';
+import { buildVoiceLine } from '../../utils/voiceLines';
+import { useModalA11y } from '../../hooks/useModalA11y';
 import {
   checkForUpdate,
   downloadAndInstallUpdate,
@@ -68,7 +69,7 @@ interface SettingsModalProps {
   setSettings: Dispatch<SetStateAction<LabSettings>>;
   settingsTab: 'general' | 'audio' | 'system';
   setSettingsTab: (t: 'general' | 'audio' | 'system') => void;
-  englishVoices: EnglishVoiceOption[];
+  voices: EnglishVoiceOption[];
   typingVol: number;
   dataFlowVol: number;
   alertVol: number;
@@ -97,7 +98,7 @@ export function SettingsModal({
   setSettings,
   settingsTab,
   setSettingsTab,
-  englishVoices,
+  voices,
   typingVol,
   dataFlowVol,
   alertVol,
@@ -120,6 +121,8 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const updaterAvailable = desktopRuntime && isUpdaterSupported();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(dialogRef, onClose);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
@@ -166,13 +169,26 @@ export function SettingsModal({
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="dialog-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr.settingsTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="dialog-header">
           <div className="settings-title">
             <Settings size={15} color="#0ea5e9" />
             {tr.settingsTitle}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} title="Esc">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            title="Esc"
+            aria-label={tr.closeDialog}
+          >
             <X size={13} />
           </button>
         </div>
@@ -529,7 +545,7 @@ export function SettingsModal({
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                 <span style={{ fontSize: '11.5px', color: 'var(--text-main)', flexShrink: 0 }}>
-                  {tr.settingVoiceActor}
+                  {settings.language === 'vi' ? tr.settingVoiceActorVi : tr.settingVoiceActorEn}
                 </span>
                 <select
                   className="search-box"
@@ -539,13 +555,22 @@ export function SettingsModal({
                   onChange={(e) => setSettings((prev) => ({ ...prev, voiceURI: e.target.value }))}
                 >
                   <option value="">{tr.voiceActorAuto}</option>
-                  {englishVoices.map((v) => (
+                  {voices.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
                       {v.name} ({v.lang})
                     </option>
                   ))}
                 </select>
               </div>
+
+              {settings.language === 'vi' && voices.length === 0 && (
+                <p
+                  role="note"
+                  style={{ margin: 0, fontSize: '10.5px', lineHeight: 1.45, color: '#fbbf24' }}
+                >
+                  {tr.voiceMissingWarning}
+                </p>
+              )}
 
               <div className="volume-row">
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)', flexShrink: 0 }}>
@@ -601,13 +626,14 @@ export function SettingsModal({
                     unlockAudioContext();
                     playNotificationChime('success', Math.max(0.5, alertVol));
                     speakAgentAnnouncement(
-                      buildEnglishVoiceLine('sample'),
+                      buildVoiceLine(settings.language, 'sample'),
                       Math.max(0.6, voiceVol || settings.masterVolume / 100),
                       Math.floor(Math.random() * 10),
                       {
                         urgent: true,
                         voiceURI: settings.voiceURI,
                         voiceRate: settings.voiceRate,
+                        language: settings.language,
                       }
                     );
                   }}

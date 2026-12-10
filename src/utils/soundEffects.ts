@@ -63,6 +63,28 @@ export function computeChannelVolume(
   return Math.max(0, Math.min(1, (masterVol / 100) * (channelVol / 100)));
 }
 
+// One-shot SFX go through a boosted bus with a limiter, so the maximum
+// channel volume is actually audible without clipping when notes overlap.
+const SFX_BOOST = 3.2;
+let outputBus: GainNode | null = null;
+
+function getOutputBus(ctx: AudioContext): AudioNode {
+  if (outputBus) return outputBus;
+  outputBus = ctx.createGain();
+  outputBus.gain.setValueAtTime(SFX_BOOST, ctx.currentTime);
+
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.setValueAtTime(-3, ctx.currentTime);
+  limiter.knee.setValueAtTime(6, ctx.currentTime);
+  limiter.ratio.setValueAtTime(20, ctx.currentTime);
+  limiter.attack.setValueAtTime(0.003, ctx.currentTime);
+  limiter.release.setValueAtTime(0.25, ctx.currentTime);
+
+  outputBus.connect(limiter);
+  limiter.connect(ctx.destination);
+  return outputBus;
+}
+
 /**
  * Tactile mechanical keyboard switch sound (tactile transient + low keycap thock).
  */
@@ -75,6 +97,7 @@ export function playTypingBurst(volume: number, keystrokes = 1): void {
   try {
     const ctx = getAudioContext();
     if (!ctx || ctx.state !== 'running') return;
+    const out = getOutputBus(ctx);
 
     const count = Math.max(1, Math.min(4, keystrokes));
     for (let i = 0; i < count; i++) {
@@ -91,12 +114,12 @@ export function playTypingBurst(volume: number, keystrokes = 1): void {
 
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.0001, start);
-      nGain.gain.linearRampToValueAtTime(0.065 * volume, start + 0.003);
+      nGain.gain.linearRampToValueAtTime(0.1 * volume, start + 0.003);
       nGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.032);
 
       noise.connect(filter);
       filter.connect(nGain);
-      nGain.connect(ctx.destination);
+      nGain.connect(out);
       noise.start(start);
       noise.stop(start + 0.038);
 
@@ -108,11 +131,11 @@ export function playTypingBurst(volume: number, keystrokes = 1): void {
       thock.frequency.exponentialRampToValueAtTime(88, start + 0.028);
 
       tGain.gain.setValueAtTime(0.0001, start);
-      tGain.gain.linearRampToValueAtTime(0.045 * volume, start + 0.002);
+      tGain.gain.linearRampToValueAtTime(0.07 * volume, start + 0.002);
       tGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.034);
 
       thock.connect(tGain);
-      tGain.connect(ctx.destination);
+      tGain.connect(out);
       thock.start(start);
       thock.stop(start + 0.04);
     }
@@ -133,6 +156,7 @@ export function playDataTransmission(volume: number): void {
   try {
     const ctx = getAudioContext();
     if (!ctx || ctx.state !== 'running') return;
+    const out = getOutputBus(ctx);
 
     const now = ctx.currentTime;
     const baseFreq = 920 + Math.random() * 280;
@@ -147,11 +171,11 @@ export function playDataTransmission(volume: number): void {
       osc.frequency.exponentialRampToValueAtTime(f * 1.08, t0 + 0.045);
 
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(0.032 * volume, t0 + 0.006);
+      gain.gain.linearRampToValueAtTime(0.045 * volume, t0 + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(t0);
       osc.stop(t0 + 0.075);
     });
@@ -168,6 +192,7 @@ export function playNotificationChime(
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
+    const out = getOutputBus(ctx);
 
     const now = ctx.currentTime;
     if (kind === 'success') {
@@ -180,11 +205,11 @@ export function playNotificationChime(
         osc.frequency.setValueAtTime(freq, t0);
 
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.linearRampToValueAtTime(0.075 * volume, t0 + 0.015);
+        gain.gain.linearRampToValueAtTime(0.09 * volume, t0 + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
 
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(t0);
         osc.stop(t0 + 0.36);
       });
@@ -210,13 +235,13 @@ export function playNotificationChime(
         filter.frequency.setValueAtTime(1400, t0);
 
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.linearRampToValueAtTime(0.08 * volume, t0 + 0.014);
+        gain.gain.linearRampToValueAtTime(0.095 * volume, t0 + 0.014);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
 
         osc.connect(filter);
         oscSub.connect(filter);
         filter.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(t0);
         oscSub.start(t0);
         osc.stop(t0 + 0.24);
@@ -231,10 +256,10 @@ export function playNotificationChime(
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, t0);
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.linearRampToValueAtTime(0.055 * volume, t0 + 0.01);
+        gain.gain.linearRampToValueAtTime(0.07 * volume, t0 + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(out);
         osc.start(t0);
         osc.stop(t0 + 0.2);
       });
@@ -246,10 +271,10 @@ export function playNotificationChime(
       osc.frequency.setValueAtTime(1046.5, now);
       osc.frequency.exponentialRampToValueAtTime(1318.5, now + 0.06);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.038 * volume, now + 0.008);
+      gain.gain.linearRampToValueAtTime(0.05 * volume, now + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(now);
       osc.stop(now + 0.1);
     }
@@ -532,12 +557,22 @@ export interface EnglishVoiceOption {
   lang: string;
 }
 
-export function getAvailableEnglishVoices(): EnglishVoiceOption[] {
+/** BCP-47 tag used for the utterance language per UI language. */
+export function voiceLangTag(language: 'en' | 'vi'): string {
+  return language === 'vi' ? 'vi-VN' : 'en-US';
+}
+
+/**
+ * Lists installed OS voices whose language matches the UI language.
+ * `vi` matches `vi-VN`; `en` matches `en-US`/`en-GB`/...
+ */
+export function getAvailableVoices(language: 'en' | 'vi'): EnglishVoiceOption[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
   try {
+    const prefix = language === 'vi' ? 'vi' : 'en';
     return window.speechSynthesis
       .getVoices()
-      .filter((v) => v.lang.toLowerCase().startsWith('en'))
+      .filter((v) => v.lang.toLowerCase().startsWith(prefix))
       .map((v) => ({
         voiceURI: v.voiceURI,
         name: v.name,
@@ -548,9 +583,13 @@ export function getAvailableEnglishVoices(): EnglishVoiceOption[] {
   }
 }
 
+export function getAvailableEnglishVoices(): EnglishVoiceOption[] {
+  return getAvailableVoices('en');
+}
+
 /**
  * Synthesized employee voice announcement via Web Speech API (`speechSynthesis`).
- * Always speaks in English (`en-US`) regardless of UI display language.
+ * Speaks in the UI language (`en-US` or `vi-VN`); the caller supplies the line.
  */
 export function speakAgentAnnouncement(
   message: string,
@@ -561,12 +600,19 @@ export function speakAgentAnnouncement(
     minIntervalMs?: number;
     voiceURI?: string;
     voiceRate?: number;
+    language?: 'en' | 'vi';
   } = {}
 ): void {
   if (volume <= 0.01 || !message.trim()) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
-  const { urgent = false, minIntervalMs = 2600, voiceURI = '', voiceRate = 1.0 } = options;
+  const {
+    urgent = false,
+    minIntervalMs = 2600,
+    voiceURI = '',
+    voiceRate = 1.0,
+    language = 'en',
+  } = options;
   const nowMs = performance.now();
   if (!urgent && nowMs - lastSpeechAt < minIntervalMs) return;
   if (!urgent && window.speechSynthesis.speaking) return;
@@ -580,17 +626,25 @@ export function speakAgentAnnouncement(
 
     const utter = new SpeechSynthesisUtterance(message);
     const voices = synth.getVoices();
-    const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
-    const explicitVoice = voiceURI ? enVoices.find((v) => v.voiceURI === voiceURI) : undefined;
+    const langVoices = voices.filter((v) =>
+      v.lang.toLowerCase().startsWith(language === 'vi' ? 'vi' : 'en')
+    );
+    const explicitVoice = voiceURI ? langVoices.find((v) => v.voiceURI === voiceURI) : undefined;
     const preferredVoice =
       explicitVoice ||
-      enVoices.find((v) => /natural|neural|google us|aria|guy|jenny|samantha/i.test(v.name)) ||
-      enVoices[Math.abs(agentSeed) % Math.max(1, enVoices.length)] ||
-      voices.find((v) => v.default);
+      langVoices.find((v) =>
+        language === 'vi'
+          ? /natural|neural|vietnam|việt|an\b|linh|hoa|mai|thao/i.test(v.name)
+          : /natural|neural|google us|aria|guy|jenny|samantha/i.test(v.name)
+      ) ||
+      langVoices[Math.abs(agentSeed) % Math.max(1, langVoices.length)] ||
+      // Never force a foreign voice onto Vietnamese text: leave unset so the
+      // platform can still pick its own fallback for the requested lang.
+      (language === 'en' ? voices.find((v) => v.default) : undefined);
     if (preferredVoice) {
       utter.voice = preferredVoice;
     }
-    utter.lang = 'en-US';
+    utter.lang = voiceLangTag(language);
     utter.volume = Math.max(0, Math.min(1, volume));
     const seedOffset = ((Math.abs(agentSeed) % 5) - 2) * 0.02;
     utter.rate = Math.max(0.7, Math.min(1.5, voiceRate + seedOffset));

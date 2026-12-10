@@ -22,6 +22,7 @@ export interface Translations {
   tipTokensPill: string;
   tipSettings: string;
   settingsTitle: string;
+  loadingScene: string;
   settingDrone: string;
   settingBubbles: string;
   settingPets: string;
@@ -48,8 +49,20 @@ export interface Translations {
   voiceModeAll: string;
   voiceModeImportant: string;
   settingVoiceActor: string;
+  settingVoiceActorEn: string;
+  settingVoiceActorVi: string;
   voiceActorAuto: string;
   settingVoiceRate: string;
+  voiceMissingWarning: string;
+  closeDialog: string;
+  bridgeLive: string;
+  bridgePoll: string;
+  bridgeLost: string;
+  radarLabel: string;
+  hostCpuRam: string;
+  kanbanColTodo: string;
+  kanbanColRunning: string;
+  kanbanColDone: string;
   estimatedCostLabel: string;
   liveThroughputLabel: string;
   cmdPalettePlaceholder: string;
@@ -226,6 +239,7 @@ const EN: Translations = {
   tipTokensPill: 'Zoom to 3D Token Wallboard (4)',
   tipSettings: 'Hermes Office 3D & telemetry settings',
   settingsTitle: 'Office 3D Settings',
+  loadingScene: 'Loading 3D office…',
   settingDrone: 'Patrol Drone',
   settingBubbles: 'All Agent Bubbles',
   settingPets: 'Office Pets (Cat & Dog)',
@@ -251,9 +265,22 @@ const EN: Translations = {
   settingVoiceMode: 'Voice Verbosity',
   voiceModeAll: 'All Events',
   voiceModeImportant: 'Important Only',
-  settingVoiceActor: 'English Voice',
+  settingVoiceActor: 'Voice',
+  settingVoiceActorEn: 'English Voice',
+  settingVoiceActorVi: 'Vietnamese Voice',
   voiceActorAuto: 'Auto (Rotating)',
   settingVoiceRate: 'Speech Speed',
+  voiceMissingWarning:
+    'No Vietnamese voice is installed. Add one in Windows Settings → Time & Language → Speech, then reopen the app.',
+  closeDialog: 'Close',
+  bridgeLive: 'BRIDGE LIVE',
+  bridgePoll: 'BRIDGE · POLL',
+  bridgeLost: 'BRIDGE · LOST',
+  radarLabel: 'RADAR',
+  hostCpuRam: 'HOST CPU / RAM',
+  kanbanColTodo: 'TODO / TRIAGE',
+  kanbanColRunning: 'RUNNING / BLOCKED',
+  kanbanColDone: 'DONE',
   estimatedCostLabel: 'Est. API Spend',
   liveThroughputLabel: 'LIVE THROUGHPUT (TOK/S)',
   cmdPalettePlaceholder: 'Jump to agent, view, command... (Ctrl+K)',
@@ -422,6 +449,7 @@ const VI: Translations = {
   tipTokensPill: 'Zoom đến Bảng Token 3D (Phím 4)',
   tipSettings: 'Cài đặt hiển thị Hermes Office 3D',
   settingsTitle: 'Cài đặt Office 3D',
+  loadingScene: 'Đang tải văn phòng 3D…',
   settingDrone: 'Drone tuần tra',
   settingBubbles: 'Bong bóng nhân viên',
   settingPets: 'Pet Mèo & Chó 3D',
@@ -435,7 +463,7 @@ const VI: Translations = {
   settingTypingSound: 'Âm gõ phím cơ',
   settingDataFlowSound: 'Âm thanh đường truyền',
   settingAlertSound: 'Âm báo hoàn thành & lỗi',
-  settingVoiceSound: 'Giọng nói nhân viên (EN)',
+  settingVoiceSound: 'Giọng nói nhân viên',
   settingAmbientSound: 'Âm nền Ngày / Đêm',
   settingFollowCam: 'Camera đi theo nhân viên',
   settingGraphicsQuality: 'Chất lượng đồ họa 3D',
@@ -447,9 +475,22 @@ const VI: Translations = {
   settingVoiceMode: 'Mức độ giọng nói',
   voiceModeAll: 'Tất cả',
   voiceModeImportant: 'Chỉ việc chính',
-  settingVoiceActor: 'Giọng đọc tiếng Anh',
+  settingVoiceActor: 'Giọng đọc',
+  settingVoiceActorEn: 'Giọng đọc tiếng Anh',
+  settingVoiceActorVi: 'Giọng đọc tiếng Việt',
   voiceActorAuto: 'Tự động (Đa giọng)',
   settingVoiceRate: 'Tốc độ đọc',
+  voiceMissingWarning:
+    'Máy chưa cài giọng tiếng Việt. Vào Settings → Time & Language → Speech (Windows) để thêm, rồi mở lại ứng dụng.',
+  closeDialog: 'Đóng',
+  bridgeLive: 'BRIDGE · TRỰC TIẾP',
+  bridgePoll: 'BRIDGE · ĐANG HỎI',
+  bridgeLost: 'BRIDGE · MẤT KẾT NỐI',
+  radarLabel: 'RADAR',
+  hostCpuRam: 'CPU / RAM MÁY CHỦ',
+  kanbanColTodo: 'CẦN LÀM / PHÂN LOẠI',
+  kanbanColRunning: 'ĐANG CHẠY / BỊ CHẶN',
+  kanbanColDone: 'XONG',
   estimatedCostLabel: 'Chi phí API tạm tính',
   liveThroughputLabel: 'TỐC ĐỘ LIVE (TOK/S)',
   cmdPalettePlaceholder: 'Tìm nhanh nhân viên, góc camera, lệnh... (Ctrl+K)',

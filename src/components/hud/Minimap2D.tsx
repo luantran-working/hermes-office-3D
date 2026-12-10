@@ -2,7 +2,7 @@ import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { Compass, X } from 'lucide-react';
 import * as THREE from 'three';
 import { AgentNode, CameraPreset, ThemeMode } from '../../types/hermes';
-import { Language } from '../../utils/i18n';
+import { Language, getTranslations } from '../../utils/i18n';
 import {
   computeAgentPositions,
   CRON_STATION_POS,
@@ -59,6 +59,7 @@ export const Minimap2D = memo(function Minimap2D({
   onCameraPreset,
   onHideMinimap,
 }: Minimap2DProps) {
+  const tr = getTranslations(lang);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const visibleAgents = useMemo(() => {
@@ -216,6 +217,9 @@ export const Minimap2D = memo(function Minimap2D({
     draw();
     const id = window.setInterval(draw, 85);
     return () => window.clearInterval(id);
+    // toCanvas / world* are render-scope helpers derived from props; adding them
+    // would restart the 85ms draw interval on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     visibleAgents,
     placements,
@@ -316,7 +320,7 @@ export const Minimap2D = memo(function Minimap2D({
             gap: '4px',
           }}
         >
-          <Compass size={11} /> RADAR
+          <Compass size={11} /> {tr.radarLabel}
         </span>
         <button
           type="button"

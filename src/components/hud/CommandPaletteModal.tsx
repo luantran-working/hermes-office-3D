@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Cpu,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AgentNode, CameraPreset } from '../../types/hermes';
 import { getTranslations, Language } from '../../utils/i18n';
+import { useModalA11y } from '../../hooks/useModalA11y';
 import { formatCompactTokens } from '../../utils/labLayout';
 
 export interface CommandItem {
@@ -55,6 +56,8 @@ export function CommandPaletteModal({
   onRefresh,
 }: CommandPaletteModalProps) {
   const tr = getTranslations(lang);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(dialogRef, onClose);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -218,7 +221,11 @@ export function CommandPaletteModal({
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="dialog-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr.cmdPalettePlaceholder}
         style={{ width: 'min(520px, 100%)', padding: '12px' }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
@@ -250,7 +257,7 @@ export function CommandPaletteModal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <button type="button" className="icon-btn" onClick={onClose} title="Esc">
+          <button type="button" className="icon-btn" onClick={onClose} title="Esc" aria-label={tr.closeDialog}>
             <X size={13} />
           </button>
         </div>

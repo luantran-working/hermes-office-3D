@@ -506,12 +506,12 @@ export function drawKanbanBoard(
 
   const cols = [
     {
-      title: 'TODO / TRIAGE',
+      title: tr.kanbanColTodo,
       color: '#94a3b8',
       items: tasks.filter((t) => t.status === 'todo' || t.status === 'triage'),
     },
     {
-      title: 'RUNNING / BLOCKED',
+      title: tr.kanbanColRunning,
       color: '#f59e0b',
       items: tasks.filter(
         (t) =>
@@ -521,7 +521,7 @@ export function drawKanbanBoard(
       ),
     },
     {
-      title: 'DONE',
+      title: tr.kanbanColDone,
       color: '#10b981',
       items: tasks.filter((t) => t.status === 'done' || t.status === 'completed'),
     },

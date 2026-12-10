@@ -205,11 +205,12 @@ export const AgentCharacter = memo(function AgentCharacter({
   }, [arrivalCurve]);
 
   useEffect(() => {
+    const livePositions = livePositionsRef?.current;
     return () => {
       if (wasOccupyingRestroom.current && restroomOccupiedRef) {
         restroomOccupiedRef.current = false;
       }
-      livePositionsRef?.current.delete(agent.id);
+      livePositions?.delete(agent.id);
     };
   }, [restroomOccupiedRef, livePositionsRef, agent.id]);
 

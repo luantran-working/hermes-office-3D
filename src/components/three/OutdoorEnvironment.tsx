@@ -30,7 +30,7 @@ function OutdoorRain({ isDark }: { isDark: boolean }) {
     drops.forEach((d, idx) => {
       // Keep rain outside the lab roof footprint ([-10..10], [-7.5..15.5])
       let rx = d.x;
-      let rz = d.z;
+      const rz = d.z;
       if (Math.abs(rx) < 10.3 && rz > -7.5 && rz < 15.8) {
         rx = rx < 0 ? -11.4 - (idx % 6) : 11.4 + (idx % 6);
       }

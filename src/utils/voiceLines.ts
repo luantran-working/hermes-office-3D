@@ -1,3 +1,8 @@
+import { buildVietnameseVoiceLine, type VoiceLanguage } from './voiceLines.vi';
+
+export type { VoiceLanguage };
+export { buildVietnameseVoiceLine };
+
 export type VoiceScenario =
   | 'completed'
   | 'error'
@@ -23,7 +28,7 @@ export interface VoiceContext {
   tool?: string;
 }
 
-const lastUsedIndex = new Map<VoiceScenario, number>();
+const lastUsedIndex = new Map<string, number>();
 
 function cleanSpeechToken(raw: string | undefined, fallback: string): string {
   if (!raw) return fallback;
@@ -31,22 +36,24 @@ function cleanSpeechToken(raw: string | undefined, fallback: string): string {
     .replace(/^#+/, '')
     .replace(/[_-]+/g, ' ')
     .replace(/\b\d{8}\s+\d{6}\s+[a-f0-9]+\b/gi, '')
-    .replace(/[^\w\s.,']/g, ' ')
+    // Keep Unicode letters so Vietnamese diacritics survive (\w alone strips them)
+    .replace(/[^\p{L}\p{N}\s.,'-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleaned || cleaned.length < 2) return fallback;
   return cleaned.slice(0, 46);
 }
 
-function pickVariant(scenario: VoiceScenario, options: string[]): string {
+function pickVariant(language: VoiceLanguage, scenario: VoiceScenario, options: string[]): string {
   if (options.length === 0) return '';
   if (options.length === 1) return options[0];
-  const prev = lastUsedIndex.get(scenario) ?? -1;
+  const key = `${language}:${scenario}`;
+  const prev = lastUsedIndex.get(key) ?? -1;
   let idx = Math.floor(Math.random() * options.length);
   if (idx === prev) {
     idx = (idx + 1 + Math.floor(Math.random() * (options.length - 1))) % options.length;
   }
-  lastUsedIndex.set(scenario, idx);
+  lastUsedIndex.set(key, idx);
   return options[idx];
 }
 
@@ -64,7 +71,7 @@ export function buildEnglishVoiceLine(
 
   switch (scenario) {
     case 'completed':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `${agent} here. Task ${task} has been completed.`,
         `All done on ${task}. ${agent} signing off for now.`,
         `Mission accomplished: ${task} wrapped up cleanly.`,
@@ -74,7 +81,7 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'error':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Heads up: ${agent} ran into an error on ${task}.`,
         `Alert from ${agent}. Something failed during ${task}.`,
         `Warning on ${task}. ${agent} detected an execution issue.`,
@@ -83,7 +90,7 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'started':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `${agent} clocking in. Starting work on ${task}.`,
         `Spinning up ${task}. ${agent} is on it.`,
         `${agent} is online and kicking off ${task}.`,
@@ -92,7 +99,7 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'thinking':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `${agent} is analyzing the next steps for ${task}.`,
         `Running deep reasoning on ${task}.`,
         `${agent} is mapping out a plan for ${task}.`,
@@ -100,7 +107,7 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'tool_use':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `${agent} is executing ${tool} for ${task}.`,
         `Running ${tool} now to move ${task} forward.`,
         `${agent} invoked ${tool} on ${task}.`,
@@ -109,7 +116,7 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'delegation':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Sub-agent ${agent} deployed for ${task}.`,
         `Handing off part of ${task} to ${agent}.`,
         `Multi-agent delegation active: ${agent} picked up ${task}.`,
@@ -117,41 +124,41 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'gateway_online':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Hermes Gateway Core is online and routing telemetry.`,
         `Gateway Core connected. All agent channels standing by.`,
         `Hermes Gateway reactor synced and ready for dispatch.`,
       ]);
 
     case 'gateway_offline':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Notice: Hermes Gateway appears offline.`,
         `Gateway heartbeat paused. Telemetry is waiting to reconnect.`,
       ]);
 
     case 'cron':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Scheduled cron job ${task} just triggered.`,
         `Automated timer fired for ${task}.`,
         `Cron dispatch station started scheduled job ${task}.`,
       ]);
 
     case 'kanban_added':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `New Kanban task queued: ${task}.`,
         `Added ${task} to the Kanban board.`,
         `Fresh ticket incoming on the board: ${task}.`,
       ]);
 
     case 'kanban_done':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Kanban task ${task} moved to done.`,
         `Checked off ${task} on the Kanban board.`,
         `Board update: ${task} is officially complete.`,
       ]);
 
     case 'coffee':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `${agent} stepped over to the coffee bar for an espresso.`,
         `Coffee break time for ${agent}.`,
         `${agent} is recharging caffeine levels at the espresso station.`,
@@ -160,7 +167,7 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'restroom':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `${agent} stepped away to the restroom.`,
         `Quick washroom break for ${agent}.`,
         `${agent} popped into the washroom, right back shortly.`,
@@ -168,32 +175,43 @@ export function buildEnglishVoiceLine(
       ]);
 
     case 'pet_cat':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Mittens says hello from the office aisle.`,
         `Purring along nicely inside Hermes Office 3D.`,
         `The office tabby is keeping an eye on the workstations.`,
       ]);
 
     case 'pet_dog':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Buddy is patrolling the office hallway.`,
         `Woof! Good boy checking on all workstations.`,
         `Office pup reporting zero bugs in the aisle.`,
       ]);
 
     case 'core':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Hermes Gateway Core telemetry nominal.`,
         `All agent conduits synced with Gateway Core.`,
         `Quantum Gateway Core operating at full capacity.`,
       ]);
 
     case 'sample':
-      return pickVariant(scenario, [
+      return pickVariant('en', scenario, [
         `Task code review has been completed cleanly.`,
         `All systems green. Agent workspace is ready for dispatch.`,
         `Deployment verification finished with zero errors.`,
         `Hermes telemetry stream synchronized across all workstations.`,
       ]);
   }
+}
+
+/** Language-aware entry point used by the lab UI. */
+export function buildVoiceLine(
+  language: VoiceLanguage,
+  scenario: VoiceScenario,
+  ctx: VoiceContext = {}
+): string {
+  return language === 'vi'
+    ? buildVietnameseVoiceLine(scenario, ctx)
+    : buildEnglishVoiceLine(scenario, ctx);
 }

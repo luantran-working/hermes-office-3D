@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as THREE from 'three';
 import { MessageSquare, Users } from 'lucide-react';
 import { AgentNode, CameraPreset, LabSnapshot } from './types/hermes';
-import { LabScene } from './components/three/LabScene';
 import { AgentRosterPanel } from './components/hud/AgentRosterPanel';
 import { InspectorAndStreamPanel } from './components/hud/InspectorAndStreamPanel';
 import { ChatLaunchRequest } from './components/hud/SessionChatPanel';
@@ -16,24 +15,22 @@ import { Minimap2D } from './components/hud/Minimap2D';
 import { TopBar } from './components/hud/TopBar';
 import { BottomBar } from './components/hud/BottomBar';
 import { SettingsModal } from './components/hud/SettingsModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { getTranslations } from './utils/i18n';
 import { dispatchOsNotification } from './utils/notifications';
 import { checkForUpdate } from './utils/updater';
-import { LabSettings, loadLabSettings, saveLabSettings } from './utils/settingsStorage';
+import { useLabSettings } from './hooks/useLabSettings';
+import { useVoiceAnnouncer } from './hooks/useVoiceAnnouncer';
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 import {
   computeChannelVolume,
-  EnglishVoiceOption,
-  getAvailableEnglishVoices,
   playDataTransmission,
   playInteractionSfx,
   playNotificationChime,
   playTypingBurst,
-  speakAgentAnnouncement,
   unlockAudioContext,
   updateAmbientHum,
 } from './utils/soundEffects';
-import { buildEnglishVoiceLine, VoiceContext, VoiceScenario } from './utils/voiceLines';
 import {
   bridgeCandidates,
   describeBridgeBase,
@@ -83,19 +80,14 @@ const EMPTY_SNAPSHOT: LabSnapshot = {
   collected_at: 0,
 };
 
-const IMPORTANT_SCENARIOS = new Set<VoiceScenario>([
-  'completed',
-  'error',
-  'delegation',
-  'cron',
-  'kanban_done',
-  'gateway_online',
-  'gateway_offline',
-  'sample',
-]);
+// The 3D scene pulls in three.js + @react-three/fiber (~1.1 MB), so it is
+// code-split and only fetched once the shell has painted.
+const LabScene = lazy(() =>
+  import('./components/three/LabScene').then((module) => ({ default: module.LabScene }))
+);
 
 export function App() {
-  const [settings, setSettings] = useState<LabSettings>(() => loadLabSettings());
+  const { settings, setSettings } = useLabSettings();
   const [snapshot, setSnapshot] = useState<LabSnapshot>(EMPTY_SNAPSHOT);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
@@ -104,7 +96,6 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<'general' | 'audio' | 'system'>('general');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileSheetTab, setMobileSheetTab] = useState<'roster' | 'inspector'>('roster');
-  const [englishVoices, setEnglishVoices] = useState<EnglishVoiceOption[]>([]);
   const [launchOpen, setLaunchOpen] = useState(false);
   const [terminalFocusAgentId, setTerminalFocusAgentId] = useState<string | null>(null);
   const [requestedTab, setRequestedTab] = useState<
@@ -122,7 +113,6 @@ export function App() {
   const prevKanbanMapRef = useRef<Map<string, string>>(new Map());
   const prevDelegationCountRef = useRef<number>(0);
   const prevErrorCountRef = useRef<number>(0);
-  const lastChatterAtRef = useRef<number>(0);
 
   const tauriAvailable = isTauriEnv();
   const isAndroidShell =
@@ -143,10 +133,6 @@ export function App() {
   );
   const commandsAvailable = dataMode === 'tauri' || dataMode === 'bridge';
   const compactViewport = viewportWidth < 900;
-
-  useEffect(() => {
-    saveLabSettings(settings);
-  }, [settings]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -262,7 +248,7 @@ export function App() {
   useEffect(() => {
     if (window.innerWidth >= 900) return;
     setSettings((prev) => (prev.showHudPanels ? { ...prev, showHudPanels: false } : prev));
-  }, []);
+  }, [setSettings]);
 
   useEffect(() => {
     const unlock = () => unlockAudioContext();
@@ -305,23 +291,15 @@ export function App() {
     settings.ambientVolume
   );
 
-  // Load OS English TTS voices & desktop bridge token
+  // Employee voice layer (installed voices + announce helper)
+  const { availableVoices, sayVoice } = useVoiceAnnouncer(settings, setSettings, voiceVol);
+
+  // Desktop bridge token for authenticated bridge calls
   useEffect(() => {
-    const syncVoices = () => setEnglishVoices(getAvailableEnglishVoices());
-    syncVoices();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
-    }
-    if (desktopRuntime) {
-      invoke<string>('get_bridge_token')
-        .then((tok) => setDesktopBridgeToken(tok))
-        .catch(() => {});
-    }
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
-      }
-    };
+    if (!desktopRuntime) return;
+    invoke<string>('get_bridge_token')
+      .then((tok) => setDesktopBridgeToken(tok))
+      .catch(() => {});
   }, [desktopRuntime]);
 
   const sendDesktopNotification = useCallback(
@@ -337,37 +315,7 @@ export function App() {
         }
       });
     },
-    [settings.desktopNotifications]
-  );
-
-  const sayVoice = useCallback(
-    (
-      scenario: VoiceScenario,
-      ctx: VoiceContext = {},
-      seed = 0,
-      options: { urgent?: boolean; chatterCooldownMs?: number } = {}
-    ) => {
-      if (voiceVol <= 0.01) return;
-      if (settings.voiceFilter === 'important' && !IMPORTANT_SCENARIOS.has(scenario)) {
-        return;
-      }
-      const now = performance.now();
-      const cooldown = options.chatterCooldownMs ?? 0;
-      if (!options.urgent && cooldown > 0 && now - lastChatterAtRef.current < cooldown) {
-        return;
-      }
-      if (cooldown > 0) {
-        lastChatterAtRef.current = now;
-      }
-      const line = buildEnglishVoiceLine(scenario, ctx);
-      speakAgentAnnouncement(line, voiceVol, seed, {
-        urgent: options.urgent,
-        minIntervalMs: options.urgent ? 0 : 2600,
-        voiceURI: settings.voiceURI,
-        voiceRate: settings.voiceRate,
-      });
-    },
-    [voiceVol, settings.voiceFilter, settings.voiceURI, settings.voiceRate]
+    [settings.desktopNotifications, setSettings]
   );
 
   const [clockHour, setClockHour] = useState(() => new Date().getHours());
@@ -580,7 +528,7 @@ export function App() {
   const handleCameraPreset = useCallback((preset: Exclude<CameraPreset, 'focus'>) => {
     setCameraPreset(preset);
     setSettings((prev) => ({ ...prev, cameraPreset: preset }));
-  }, []);
+  }, [setSettings]);
 
   const setFullscreenMode = useCallback(
     async (next: boolean) => {
@@ -599,7 +547,7 @@ export function App() {
         console.error('Failed to change fullscreen mode:', err);
       }
     },
-    [tauriAvailable]
+    [tauriAvailable, setSettings]
   );
 
   const toggleFullscreen = useCallback(() => {
@@ -723,6 +671,7 @@ export function App() {
     settingsOpen,
     launchOpen,
     terminalFocusAgentId,
+    setSettings,
   ]);
 
   const selectedAgent = useMemo(
@@ -840,19 +789,19 @@ export function App() {
   const handleOpenNewModal = useCallback(() => setLaunchOpen(true), []);
   const handleChangeMaxDesks = useCallback(
     (n: 8 | 12 | 20) => setSettings((prev) => ({ ...prev, maxDesks: n })),
-    []
+    [setSettings]
   );
   const handleToggleHideIdle = useCallback(
     () => setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle })),
-    []
+    [setSettings]
   );
   const handleHideMinimap = useCallback(
     () => setSettings((prev) => ({ ...prev, showMinimap: false })),
-    []
+    [setSettings]
   );
   const handleToggleAutoRotate = useCallback(
     () => setSettings((prev) => ({ ...prev, autoRotate: !prev.autoRotate })),
-    []
+    [setSettings]
   );
   const handleToggleTheme = useCallback(
     () =>
@@ -861,7 +810,7 @@ export function App() {
         themeSchedule: 'manual',
         theme: effectiveTheme === 'dark' ? 'light' : 'dark',
       })),
-    [effectiveTheme]
+    [effectiveTheme, setSettings]
   );
   const handleToggleLanguage = useCallback(
     () =>
@@ -869,11 +818,11 @@ export function App() {
         ...prev,
         language: prev.language === 'en' ? 'vi' : 'en',
       })),
-    []
+    [setSettings]
   );
   const handleToggleHud = useCallback(
     () => setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels })),
-    []
+    [setSettings]
   );
   const handleOpenPalette = useCallback(() => setPaletteOpen(true), []);
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
@@ -883,7 +832,7 @@ export function App() {
     if (compactViewport) setMobileSheetTab('inspector');
     setRequestedTab('stream');
     showToast('Logs & Knowledge Inspector');
-  }, [compactViewport, showToast]);
+  }, [compactViewport, showToast, setSettings]);
 
   const handleInteractSfx = useCallback(
     (kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core') => {
@@ -911,10 +860,10 @@ export function App() {
       : tr.offline
     : dataMode === 'bridge'
       ? feedStatus === 'polling'
-        ? 'BRIDGE · POLL'
+        ? tr.bridgePoll
         : feedStatus === 'lost'
-          ? 'BRIDGE · LOST'
-          : 'BRIDGE LIVE'
+          ? tr.bridgeLost
+          : tr.bridgeLive
       : 'DEMO DATA';
 
   const modeTitle = desktopRuntime
@@ -984,7 +933,15 @@ export function App() {
     >
       {/* Fullscreen 3D Lab Viewport */}
       <div className="canvas-layer">
-        <LabScene
+        <ErrorBoundary language={settings.language} scope="3D scene">
+          <Suspense
+            fallback={
+              <div className="canvas-loading" role="status" aria-live="polite">
+                {tr.loadingScene}
+              </div>
+            }
+          >
+            <LabScene
           snapshot={snapshot}
           theme={effectiveTheme}
           lang={settings.language}
@@ -1010,7 +967,9 @@ export function App() {
           hideIdle={settings.hideIdle}
           cameraPreset={cameraPreset}
           quality={sceneQuality}
-        />
+            />
+          </Suspense>
+        </ErrorBoundary>
       </div>
 
       {/* Glassmorphic Telemetry HUD */}
@@ -1134,7 +1093,7 @@ export function App() {
           setSettings={setSettings}
           settingsTab={settingsTab}
           setSettingsTab={setSettingsTab}
-          englishVoices={englishVoices}
+          voices={availableVoices}
           typingVol={typingVol}
           dataFlowVol={dataFlowVol}
           alertVol={alertVol}

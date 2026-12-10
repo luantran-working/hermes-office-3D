@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ListPlus, Play, X } from 'lucide-react';
 import { ProjectInfo } from '../../types/hermes';
+import { useModalA11y } from '../../hooks/useModalA11y';
 import { apiCreateKanbanTask } from '../../utils/hermesApi';
 import type { DataMode } from '../../utils/snapshotSource';
 import { getTranslations, Language } from '../../utils/i18n';
@@ -23,6 +24,8 @@ export function LaunchWorkModal({
   onCreatedKanbanTask,
 }: LaunchWorkModalProps) {
   const tr = getTranslations(lang);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(dialogRef, onClose);
   const [mode, setMode] = useState<'session' | 'kanban'>('session');
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -61,13 +64,21 @@ export function LaunchWorkModal({
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog-modal" style={{ width: 'min(460px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="dialog-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr.newModalTitle}
+        style={{ width: 'min(460px, 100%)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="dialog-header">
           <div className="settings-title">
             <ListPlus size={15} color="#0ea5e9" />
             {tr.newModalTitle}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose}>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={tr.closeDialog}>
             <X size={13} />
           </button>
         </div>

@@ -670,7 +670,7 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
             {hostMetrics && hostMetrics.mem_total_mb > 0 && (
               <div className="event-row" style={{ padding: '8px 12px', marginBottom: '10px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', marginBottom: '4px' }}>
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>HOST CPU / RAM</span>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{tr.hostCpuRam}</span>
                   <span className="mono" style={{ fontWeight: 700, color: hostMetrics.cpu_percent > 85 ? '#ef4444' : '#10b981' }}>
                     {hostMetrics.cpu_percent.toFixed(1)}% CPU · {hostMetrics.mem_percent.toFixed(0)}% RAM
                   </span>

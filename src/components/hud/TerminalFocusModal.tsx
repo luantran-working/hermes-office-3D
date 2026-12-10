@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useModalA11y } from '../../hooks/useModalA11y';
 import {
   Download,
   FolderOpen,
@@ -56,6 +57,8 @@ export function TerminalFocusModal({
   const activeRunIdRef = useRef<string | null>(null);
   activeRunIdRef.current = activeRunId;
   const scrollEndRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(dialogRef, onClose);
 
   const primaryProc =
     agent.active_processes.find((p) => p.has_output_log) ?? agent.active_processes[0];
@@ -177,7 +180,11 @@ export function TerminalFocusModal({
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="dialog-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={agent.name}
         style={{ width: 'min(780px, 95vw)', maxHeight: '86vh' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -241,7 +248,7 @@ export function TerminalFocusModal({
                 <FolderOpen size={12} /> {tr.openFolder}
               </button>
             )}
-            <button type="button" className="icon-btn" onClick={onClose}>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label={tr.closeDialog}>
               <X size={13} />
             </button>
           </div>
