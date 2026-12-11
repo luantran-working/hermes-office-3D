@@ -281,6 +281,17 @@ export function SettingsModal({
             <button
               type="button"
               className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, showPerfOverlay: !prev.showPerfOverlay }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Gauge size={14} color="#38bdf8" /> {tr.settingPerfOverlay}
+              </span>
+              <span className={`toggle-pill ${settings.showPerfOverlay ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
               onClick={() => setSettings((prev) => ({ ...prev, followCam: !prev.followCam }))}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

@@ -1,21 +1,28 @@
 import { memo, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html, RoundedBox } from '@react-three/drei';
+import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
+import { BubbleSprite } from './BubbleSprite';
 import type { ThemeMode } from '../../types/hermes';
 
 function sampleClosedLoop(
-  points: THREE.Vector3[],
-  t: number
+  curve: THREE.CatmullRomCurve3,
+  t: number,
+  posTarget: THREE.Vector3,
+  tanTarget: THREE.Vector3
 ): { pos: THREE.Vector3; angle: number } {
-  const curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.45);
   const u = ((t % 1) + 1) % 1;
-  const pos = curve.getPointAt(u);
-  const tangent = curve.getTangentAt(u);
-  // Our pet meshes face +Z locally, so atan2(tx, tz) aligns +Z with travel direction
-  const angle = Math.atan2(tangent.x, tangent.z);
-  return { pos, angle };
+  curve.getPointAt(u, posTarget);
+  curve.getTangentAt(u, tanTarget);
+  // Pet meshes face +Z locally, so atan2(tx, tz) aligns +Z with travel direction
+  const angle = Math.atan2(tanTarget.x, tanTarget.z);
+  return { pos: posTarget, angle };
 }
+
+const _dogPos = new THREE.Vector3();
+const _dogTan = new THREE.Vector3();
+const _catPos = new THREE.Vector3();
+const _catTan = new THREE.Vector3();
 
 function LabCat({
   theme = 'dark',
@@ -60,9 +67,9 @@ function LabCat({
     const speedMul = theme === 'light' ? 1.0 : 0.72;
     const u = (walkTime * 0.022 * speedMul) % 1;
 
-    const pos = curve.getPointAt(u);
-    const tangent = curve.getTangentAt(u);
-    const heading = Math.atan2(tangent.x, tangent.z);
+    const pos = curve.getPointAt(u, _catPos);
+    curve.getTangentAt(u, _catTan);
+    const heading = Math.atan2(_catTan.x, _catTan.z);
 
     const hopping = chirpRef.current ? Math.abs(Math.sin(t * 14)) * 0.16 : 0;
 
@@ -171,13 +178,13 @@ function LabCat({
         </mesh>
       ))}
 
-      {chirping && (
-        <Html position={[0, 0.56, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }}>
-          <div className="bubble-3d" style={{ minWidth: 'auto', padding: '2px 7px', fontSize: '10px' }}>
-            Meow!
-          </div>
-        </Html>
-      )}
+      <BubbleSprite
+        title=""
+        sub="Meow!"
+        accent="#f472b6"
+        position={[0, 0.56, 0]}
+        visible={chirping}
+      />
     </group>
   );
 }
@@ -214,10 +221,20 @@ function LabDog({
     []
   );
 
+  const dogCurve = useMemo(
+    () => new THREE.CatmullRomCurve3(waypoints, true, 'catmullrom', 0.45),
+    [waypoints]
+  );
+
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const speedMul = theme === 'light' ? 1.0 : 0.72;
-    const { pos, angle } = sampleClosedLoop(waypoints, t * 0.028 * speedMul + 0.35);
+    const { pos, angle } = sampleClosedLoop(
+      dogCurve,
+      t * 0.028 * speedMul + 0.35,
+      _dogPos,
+      _dogTan
+    );
 
     const hop = barkRef.current ? Math.abs(Math.sin(t * 16)) * 0.18 : 0;
 
@@ -322,13 +339,13 @@ function LabDog({
         </mesh>
       ))}
 
-      {barking && (
-        <Html position={[0, 0.62, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }}>
-          <div className="bubble-3d" style={{ minWidth: 'auto', padding: '2px 7px', fontSize: '10px' }}>
-            Woof!
-          </div>
-        </Html>
-      )}
+      <BubbleSprite
+        title=""
+        sub="Woof!"
+        accent="#38bdf8"
+        position={[0, 0.62, 0]}
+        visible={barking}
+      />
     </group>
   );
 }

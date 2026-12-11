@@ -171,6 +171,8 @@ export function useGlobalHotkeys({
         setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }));
       } else if (e.key.toLowerCase() === 'm') {
         setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }));
+      } else if (e.key.toLowerCase() === 'p') {
+        setSettings((prev) => ({ ...prev, showPerfOverlay: !prev.showPerfOverlay }));
       } else if (e.key === 'Escape') {
         if (paletteOpen) {
           setPaletteOpen(false);

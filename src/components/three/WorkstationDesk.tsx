@@ -1,7 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { RoundedBox } from '@react-three/drei';
-import { SceneText } from './SceneText';
 import * as THREE from 'three';
 import { AgentNode, ThemeMode } from '../../types/hermes';
 import { Language } from '../../utils/i18n';
@@ -10,6 +8,14 @@ import {
   drawAgentPrimaryScreen,
   drawAgentSecondaryScreen,
 } from '../../utils/screenTextures';
+import {
+  sharedBox,
+  sharedCylinder,
+  sharedMaterial,
+  sharedSphere,
+  sharedVertexMaterial,
+} from './sharedThree';
+import { getDeskStatic, getEarcupGeo } from './deskStatic';
 
 interface WorkstationDeskProps {
   agent: AgentNode;
@@ -19,6 +25,58 @@ interface WorkstationDeskProps {
   lang: Language;
   onSelect: (id: string) => void;
   onDoubleClick?: (id: string) => void;
+}
+
+// Module-scope label texture cache shared by all desks (bounded FIFO — the
+// same project name across desks reuses one texture instead of one per desk).
+const labelTexCache = new Map<string, THREE.CanvasTexture>();
+function getLabelTex(text: string, color: string): THREE.CanvasTexture {
+  const key = `${color}|${text}`;
+  let t = labelTexCache.get(key);
+  if (!t) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 48;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 48);
+    ctx.fillStyle = color;
+    ctx.font = '700 30px Onest, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text.slice(0, 18), 128, 26);
+    t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    labelTexCache.set(key, t);
+    if (labelTexCache.size > 48) {
+      const oldest = labelTexCache.keys().next().value!;
+      labelTexCache.get(oldest)?.dispose();
+      labelTexCache.delete(oldest);
+    }
+  } else {
+    // Refresh LRU position.
+    labelTexCache.delete(key);
+    labelTexCache.set(key, t);
+  }
+  return t;
+}
+
+function DeskLabelPlate({
+  text,
+  color,
+  position,
+}: {
+  text: string;
+  color: string;
+  position: [number, number, number];
+}) {
+  const tex = useMemo(() => getLabelTex(text, color), [text, color]);
+  return (
+    <mesh position={position} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[0.42, 0.079]} />
+      <meshBasicMaterial map={tex} transparent toneMapped={false} />
+    </mesh>
+  );
 }
 
 /**
@@ -81,122 +139,90 @@ const MechanicalKeyboard = memo(function MechanicalKeyboard({
 
   useFrame(({ clock }) => {
     if (!pulseKeyRef.current) return;
-    const t = clock.getElapsedTime();
-    if (isActive) {
-      const idx = Math.floor(t * 9.5) % keyPositions.length;
-      const kp = keyPositions[idx];
-      pulseKeyRef.current.visible = true;
-      pulseKeyRef.current.position.set(kp.x, 0.02, kp.z);
-    } else {
+    if (!isActive) {
       pulseKeyRef.current.visible = false;
+      return;
     }
+    const t = clock.getElapsedTime();
+    const idx = Math.floor(t * 9.5) % keyPositions.length;
+    const kp = keyPositions[idx];
+    pulseKeyRef.current.visible = true;
+    pulseKeyRef.current.position.set(kp.x, 0.02, kp.z);
   });
 
   return (
     <group position={[-0.08, 0.778, 0.16]}>
-      {/* Padded Wrist Rest in front of keyboard */}
-      <RoundedBox args={[0.45, 0.016, 0.068]} radius={0.006} position={[0, 0.004, 0.125]} castShadow>
-        <meshStandardMaterial color={isDark ? '#334155' : '#475569'} roughness={0.82} />
-      </RoundedBox>
-
-      {/* Tilted CNC Keyboard Assembly */}
+      {/* Tilted CNC Keyboard Assembly (shell: wrist rest, alu frame,
+          ESC/spacebar/cable are merged static; accents live) */}
       <group rotation={[0.075, 0, 0]}>
-        {/* Aluminum Bottom Frame */}
-        <RoundedBox args={[0.46, 0.022, 0.165]} radius={0.006} castShadow>
-          <meshStandardMaterial
-            color={isDark ? '#1e293b' : '#334155'}
-            metalness={0.75}
-            roughness={0.28}
-          />
-        </RoundedBox>
-
         {/* RGB Perimeter Diffuser Strip */}
-        <mesh position={[0, -0.004, 0]}>
-          <boxGeometry args={[0.466, 0.005, 0.171]} />
-          <meshStandardMaterial
-            color={accentColor}
-            emissive={accentColor}
-            emissiveIntensity={isActive ? 1.55 : 0.45}
-          />
-        </mesh>
+        <mesh position={[0, -0.004, 0]} geometry={sharedBox(0.466, 0.005, 0.171)}
+          material={sharedMaterial({
+            color: accentColor,
+            emissive: accentColor,
+            emissiveIntensity: isActive ? 1.55 : 0.45,
+          })} />
 
         {/* Illuminated Switch Plate beneath Keycaps */}
-        <mesh position={[0, 0.011, 0]}>
-          <boxGeometry args={[0.435, 0.004, 0.145]} />
-          <meshStandardMaterial
-            color="#020617"
-            emissive={accentColor}
-            emissiveIntensity={isActive ? 0.95 : 0.28}
-          />
-        </mesh>
+        <mesh position={[0, 0.011, 0]} geometry={sharedBox(0.435, 0.004, 0.145)}
+          material={sharedMaterial({
+            color: '#020617',
+            emissive: accentColor,
+            emissiveIntensity: isActive ? 0.95 : 0.28,
+          })} />
 
         {/* Sculpted PBT Keycap Cluster (1 instanced draw call) */}
-        <instancedMesh ref={keyMeshRef} args={[undefined, undefined, keyPositions.length]} castShadow>
-          <boxGeometry args={[0.023, 0.011, 0.023]} />
-          <meshStandardMaterial
-            color={isDark ? '#0f172a' : '#e2e8f0'}
-            roughness={0.45}
-            metalness={0.12}
-          />
-        </instancedMesh>
-
-        {/* Artisan Coral ESC Keycap */}
-        <mesh position={[-0.195, 0.018, -0.052]} castShadow>
-          <boxGeometry args={[0.024, 0.013, 0.024]} />
-          <meshStandardMaterial
-            color="#f43f5e"
-            emissive="#e11d48"
-            emissiveIntensity={isActive ? 0.45 : 0.15}
-            roughness={0.4}
-          />
-        </mesh>
+        <instancedMesh ref={keyMeshRef} args={[undefined, undefined, keyPositions.length]}
+          geometry={sharedBox(0.023, 0.011, 0.023)}
+          material={sharedMaterial({
+            color: isDark ? '#0f172a' : '#e2e8f0',
+            roughness: 0.45,
+            metalness: 0.12,
+          })} />
 
         {/* Accent Enter Keycap */}
-        <mesh position={[0.18, 0.018, 0.006]} castShadow>
-          <boxGeometry args={[0.048, 0.013, 0.024]} />
-          <meshStandardMaterial
-            color={accentColor}
-            emissive={accentColor}
-            emissiveIntensity={isActive ? 0.65 : 0.2}
-            roughness={0.35}
-          />
-        </mesh>
-
-        {/* Wide Spacebar Keycap */}
-        <mesh position={[-0.03, 0.018, 0.064]} castShadow>
-          <boxGeometry args={[0.145, 0.012, 0.024]} />
-          <meshStandardMaterial color={isDark ? '#334155' : '#94a3b8'} roughness={0.42} />
-        </mesh>
+        <mesh position={[0.18, 0.018, 0.006]} geometry={sharedBox(0.048, 0.013, 0.024)}
+          material={sharedMaterial({
+            color: accentColor,
+            emissive: accentColor,
+            emissiveIntensity: isActive ? 0.65 : 0.2,
+            roughness: 0.35,
+          })} />
 
         {/* Reactive Live Typing Key Flash */}
-        <mesh ref={pulseKeyRef} visible={false}>
-          <boxGeometry args={[0.024, 0.012, 0.024]} />
-          <meshStandardMaterial
-            color="#ffffff"
-            emissive={accentColor}
-            emissiveIntensity={2.2}
-          />
-        </mesh>
+        <mesh ref={pulseKeyRef} visible={false} geometry={sharedBox(0.024, 0.012, 0.024)}
+          material={sharedMaterial({ color: '#ffffff', emissive: accentColor, emissiveIntensity: 2.2 })} />
       </group>
 
-      {/* Coiled Aviator Cable */}
+      {/* Coiled Aviator Cable — accent segment only (shell merged static) */}
       <group position={[-0.14, 0.005, -0.105]}>
-        <mesh rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.01, 0.01, 0.11, 10]} />
-          <meshStandardMaterial color={accentColor} metalness={0.4} roughness={0.45} />
-        </mesh>
-        <mesh position={[0.075, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.009, 0.009, 0.035, 10]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
-        </mesh>
-        <mesh position={[0.125, 0, -0.055]} rotation={[Math.PI / 2, 0, -0.35]}>
-          <cylinderGeometry args={[0.004, 0.004, 0.13, 8]} />
-          <meshStandardMaterial color="#64748b" roughness={0.5} />
-        </mesh>
+        <mesh rotation={[0, 0, Math.PI / 2]} geometry={sharedCylinder(0.01, 0.01, 0.11, 10)}
+          material={sharedMaterial({ color: accentColor, metalness: 0.4, roughness: 0.45 })} />
       </group>
     </group>
   );
 });
+
+// Data-only hash (t_24ffbd06): NO tick — putting the animation step in the hash
+// defeats its purpose (hash changes every step => redraw every step).
+// Streaming steps are covered via length + last preview so token output
+// repaints the screen even when thought/tokens text hasn't flipped yet.
+function deskHash(agent: AgentNode, lang: string): string {
+  const steps = agent.recent_steps;
+  const last = steps.length > 0 ? steps[steps.length - 1] : undefined;
+  return [
+    agent.status,
+    agent.current_tool ?? '',
+    (agent.current_thought ?? '').slice(0, 120),
+    agent.last_error ?? '',
+    agent.input_tokens,
+    agent.output_tokens,
+    agent.has_error ? 'e' : '',
+    lang,
+    steps.length,
+    last ? `${last.tool_name ?? last.role}|${(last.preview ?? '').slice(0, 40)}` : '',
+  ].join('|');
+}
 
 export const WorkstationDesk = memo(function WorkstationDesk({
   agent,
@@ -212,12 +238,19 @@ export const WorkstationDesk = memo(function WorkstationDesk({
   const fan1Ref = useRef<THREE.Mesh>(null);
   const fan2Ref = useRef<THREE.Mesh>(null);
   const tickRef = useRef(-1);
+  const hashRef = useRef('');
+  const pctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const sctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const statusMeta = getStatusMeta(agent.status, lang);
   const isActive =
     agent.status === 'thinking' ||
     agent.status === 'tool_use' ||
     agent.status === 'working';
   const isDark = theme === 'dark';
+
+  // Merged static shell (module-scope, shared across desks) — ~54 static
+  // meshes collapsed into ≤4 draw calls.
+  const staticGeos = useMemo(() => getDeskStatic(theme), [theme]);
 
   const { primaryCanvas, primaryTex, secondaryCanvas, secondaryTex } = useMemo(() => {
     const pc = document.createElement('canvas');
@@ -241,18 +274,20 @@ export const WorkstationDesk = memo(function WorkstationDesk({
   }, []);
 
   useEffect(() => {
-    const pctx = primaryCanvas.getContext('2d');
-    const sctx = secondaryCanvas.getContext('2d');
-    const step = Math.max(0, tickRef.current);
-    if (pctx) {
-      drawAgentPrimaryScreen(pctx, primaryCanvas.width, primaryCanvas.height, agent, step, lang);
+    pctxRef.current = primaryCanvas.getContext('2d');
+    sctxRef.current = secondaryCanvas.getContext('2d');
+    hashRef.current = deskHash(agent, lang);
+    tickRef.current = 0;
+    if (pctxRef.current) {
+      drawAgentPrimaryScreen(pctxRef.current, primaryCanvas.width, primaryCanvas.height, agent, 0, lang);
       primaryTex.needsUpdate = true;
     }
-    if (sctx) {
-      drawAgentSecondaryScreen(sctx, secondaryCanvas.width, secondaryCanvas.height, agent, step, lang);
+    if (sctxRef.current) {
+      drawAgentSecondaryScreen(sctxRef.current, secondaryCanvas.width, secondaryCanvas.height, agent, 0, lang);
       secondaryTex.needsUpdate = true;
     }
-  }, [primaryCanvas, primaryTex, secondaryCanvas, secondaryTex, agent, lang]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primaryCanvas, primaryTex, secondaryCanvas, secondaryTex]);
 
   useEffect(
     () => () => {
@@ -264,33 +299,33 @@ export const WorkstationDesk = memo(function WorkstationDesk({
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    if (ringRef.current) {
-      const s = selected ? 1.04 + 0.04 * Math.sin(t * 3.5) : 1.0;
+    if (ringRef.current && selected) {
+      const s = 1.04 + 0.04 * Math.sin(t * 3.5);
       ringRef.current.scale.set(s, s, 1);
     }
     if (beaconRef.current && agent.has_error) {
       beaconRef.current.emissiveIntensity = 0.6 + 1.8 * Math.abs(Math.sin(t * 6.0));
     }
-    if (fan1Ref.current) {
-      fan1Ref.current.rotation.z = t * (isActive ? 14 : 4);
-    }
-    if (fan2Ref.current) {
-      fan2Ref.current.rotation.z = -t * (isActive ? 14 : 4);
+    if (isActive) {
+      if (fan1Ref.current) fan1Ref.current.rotation.z = t * 14;
+      if (fan2Ref.current) fan2Ref.current.rotation.z = -t * 14;
     }
 
-    // Update animated code/metrics on screens (~3 FPS when active, ~0.5 FPS when idle)
-    const rate = isActive ? 3 : 0.5;
-    const step = Math.floor(t * rate);
-    if (step !== tickRef.current) {
-      tickRef.current = step;
-      const pctx = primaryCanvas.getContext('2d');
-      const sctx = secondaryCanvas.getContext('2d');
-      if (pctx) {
-        drawAgentPrimaryScreen(pctx, primaryCanvas.width, primaryCanvas.height, agent, step, lang);
+    // Redraw screens only when the data hash changes (idle agents: once ever).
+    // Active agents additionally get a 1Hz animated refresh (cursor blink /
+    // waveform in screenTextures.ts keyed off `tick`) — 1 upload/s per active
+    // desk instead of a constant 2Hz redraw + upload.
+    const h = deskHash(agent, lang);
+    const animStep = isActive ? Math.floor(t) : 0;
+    if (h !== hashRef.current || animStep !== tickRef.current) {
+      hashRef.current = h;
+      tickRef.current = animStep;
+      if (pctxRef.current) {
+        drawAgentPrimaryScreen(pctxRef.current, primaryCanvas.width, primaryCanvas.height, agent, animStep, lang);
         primaryTex.needsUpdate = true;
       }
-      if (sctx) {
-        drawAgentSecondaryScreen(sctx, secondaryCanvas.width, secondaryCanvas.height, agent, step, lang);
+      if (sctxRef.current) {
+        drawAgentSecondaryScreen(sctxRef.current, secondaryCanvas.width, secondaryCanvas.height, agent, animStep, lang);
         secondaryTex.needsUpdate = true;
       }
     }
@@ -320,15 +355,13 @@ export const WorkstationDesk = memo(function WorkstationDesk({
         />
       </mesh>
 
-      {/* Red Error Alert Beacon on Desk Corner when agent has errors */}
+      {/* Red Error Alert Beacon on Desk Corner — emissive sprite glow, no pointLight
+          (toggling light count recompiles all materials) */}
       {agent.has_error && (
         <group position={[-0.78, 0.77, -0.34]}>
-          <mesh position={[0, 0.03, 0]}>
-            <cylinderGeometry args={[0.045, 0.055, 0.06, 12]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.09, 0]}>
-            <sphereGeometry args={[0.042, 14, 14]} />
+          <mesh position={[0, 0.03, 0]} geometry={sharedCylinder(0.045, 0.055, 0.06)}
+            material={sharedMaterial({ color: '#1e293b', metalness: 0.6, roughness: 0.4 })} />
+          <mesh position={[0, 0.09, 0]} geometry={sharedSphere(0.042, 14)}>
             <meshStandardMaterial
               ref={beaconRef}
               color="#ef4444"
@@ -336,136 +369,75 @@ export const WorkstationDesk = memo(function WorkstationDesk({
               emissiveIntensity={1.8}
             />
           </mesh>
-          <pointLight position={[0, 0.16, 0]} color="#ef4444" intensity={1.1} distance={2.5} />
+          <sprite position={[0, 0.16, 0]} scale={[0.55, 0.55, 1]}>
+            <spriteMaterial color="#ef4444" transparent opacity={0.35} depthWrite={false} />
+          </sprite>
         </group>
       )}
 
-      {/* Desk Top */}
-      <RoundedBox
-        args={[1.86, 0.06, 0.94]}
-        radius={0.025}
-        position={[0, 0.74, 0]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial
-          color={isDark ? '#1e293b' : '#f1f5f9'}
-          roughness={isDark ? 0.42 : 0.35}
-          metalness={isDark ? 0.25 : 0.1}
-        />
-      </RoundedBox>
+      {/* Merged static shell: desk top, legs, crossbar, tower shell, monitor
+          mount/bezels, lamp, mat, mouse dock, headset stand, mug, notebook,
+          chair — ~54 meshes in ≤4 draw calls, shared across desks. */}
+      {staticGeos.rough && (
+        <mesh geometry={staticGeos.rough} material={sharedVertexMaterial('rough')} castShadow receiveShadow />
+      )}
+      {staticGeos.satin && (
+        <mesh geometry={staticGeos.satin} material={sharedVertexMaterial('satin')} castShadow receiveShadow />
+      )}
+      {staticGeos.metal && (
+        <mesh geometry={staticGeos.metal} material={sharedVertexMaterial('metal')} castShadow receiveShadow />
+      )}
+      {staticGeos.glass && (
+        <mesh geometry={staticGeos.glass} material={sharedVertexMaterial('glass')} />
+      )}
 
-      {/* Front LED Status Strip + Mini Token Activity Gauge */}
-      <mesh position={[0, 0.74, -0.472]}>
-        <boxGeometry args={[1.62, 0.022, 0.015]} />
-        <meshStandardMaterial
-          color={statusMeta.color}
-          emissive={statusMeta.color}
-          emissiveIntensity={isActive ? 1.4 : isDark ? 0.25 : 0.4}
-        />
-      </mesh>
-      <mesh position={[0, 0.773, 0.45]}>
-        <boxGeometry
-          args={[
-            Math.max(0.12, Math.min(1.1, ((agent.input_tokens + agent.output_tokens) / 250000) * 1.1)),
-            0.008,
-            0.018,
-          ]}
-        />
-        <meshStandardMaterial
-          color={statusMeta.color}
-          emissive={statusMeta.color}
-          emissiveIntensity={isActive ? 1.2 : 0.35}
-        />
-      </mesh>
+      {/* Front LED Status Strip + Mini Token Activity Gauge (unit box scaled —
+          no geometry realloc as tokens grow) */}
+      <mesh position={[0, 0.74, -0.472]} geometry={sharedBox(1.62, 0.022, 0.015)}
+        material={sharedMaterial({
+          color: statusMeta.color,
+          emissive: statusMeta.color,
+          emissiveIntensity: isActive ? 1.4 : isDark ? 0.25 : 0.4,
+        })} />
+      <mesh position={[0, 0.773, 0.45]} geometry={sharedBox(1, 0.008, 0.018)}
+        scale={[Math.max(0.12, Math.min(1.1, ((agent.input_tokens + agent.output_tokens) / 250000) * 1.1)), 1, 1]}
+        material={sharedMaterial({
+          color: statusMeta.color,
+          emissive: statusMeta.color,
+          emissiveIntensity: isActive ? 1.2 : 0.35,
+        })} />
 
-      {/* Desk Legs + Cable Management Crossbar */}
-      {[
-        [-0.84, 0.36, -0.37],
-        [0.84, 0.36, -0.37],
-        [-0.84, 0.36, 0.37],
-        [0.84, 0.36, 0.37],
-      ].map(([lx, ly, lz], i) => (
-        <mesh key={i} position={[lx, ly, lz]} castShadow>
-          <boxGeometry args={[0.05, 0.72, 0.05]} />
-          <meshStandardMaterial color={isDark ? '#475569' : '#64748b'} metalness={0.75} roughness={0.3} />
-        </mesh>
-      ))}
-      <mesh position={[0, 0.64, -0.34]}>
-        <boxGeometry args={[1.64, 0.05, 0.08]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.55} roughness={0.45} />
-      </mesh>
-
-      {/* Under-Desk Glass-Panel Workstation PC Tower */}
+      {/* Under-Desk PC: RGB strip + GPU bar + fans (tower shell merged static) */}
       <group position={[0.64, 0.24, -0.04]}>
-        <RoundedBox args={[0.21, 0.44, 0.44]} radius={0.02} castShadow receiveShadow>
-          <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
-        </RoundedBox>
-        {/* Front Mesh & RGB Strip */}
-        <mesh position={[0, 0, 0.222]}>
-          <boxGeometry args={[0.17, 0.38, 0.008]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.85} />
-        </mesh>
-        <mesh position={[-0.08, 0, 0.225]}>
-          <boxGeometry args={[0.012, 0.38, 0.008]} />
-          <meshStandardMaterial
-            color={statusMeta.color}
-            emissive={statusMeta.color}
-            emissiveIntensity={isActive ? 1.5 : 0.4}
-          />
-        </mesh>
-        {/* Tempered Glass Left Side + Spinning RGB Fans + GPU Bar */}
-        <mesh position={[-0.107, 0, 0]}>
-          <boxGeometry args={[0.006, 0.36, 0.36]} />
-          <meshStandardMaterial color="#020617" transparent opacity={0.68} metalness={0.9} roughness={0.1} />
-        </mesh>
-        <mesh position={[-0.075, -0.03, 0.02]}>
-          <boxGeometry args={[0.035, 0.022, 0.24]} />
-          <meshStandardMaterial
-            color={statusMeta.color}
-            emissive={statusMeta.color}
-            emissiveIntensity={isActive ? 1.3 : 0.35}
-          />
-        </mesh>
+        <mesh position={[-0.08, 0, 0.225]} geometry={sharedBox(0.012, 0.38, 0.008)}
+          material={sharedMaterial({
+            color: statusMeta.color,
+            emissive: statusMeta.color,
+            emissiveIntensity: isActive ? 1.5 : 0.4,
+          })} />
+        <mesh position={[-0.075, -0.03, 0.02]} geometry={sharedBox(0.035, 0.022, 0.24)}
+          material={sharedMaterial({
+            color: statusMeta.color,
+            emissive: statusMeta.color,
+            emissiveIntensity: isActive ? 1.3 : 0.35,
+          })} />
         {[0.09, -0.11].map((fy, fi) => (
           <mesh
             key={fi}
             ref={fi === 0 ? fan1Ref : fan2Ref}
             position={[-0.095, fy, 0.14]}
             rotation={[0, Math.PI / 2, 0]}
-          >
-            <boxGeometry args={[0.09, 0.016, 0.01]} />
-            <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.9} />
-          </mesh>
+            geometry={sharedBox(0.09, 0.016, 0.01)}
+            material={sharedMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.9 })}
+          />
         ))}
       </group>
 
-      {/* Dual Monitor Setup on Articulated VESA Arm + Top Webcam */}
+      {/* Dual Monitor Setup — mount arms, bezels, webcam body merged static;
+          screens + power/webcam LEDs live */}
       <group position={[0, 0.77, -0.26]}>
-        {/* Clamp Base + Vertical Post */}
-        <mesh position={[0, 0.015, -0.12]}>
-          <boxGeometry args={[0.14, 0.03, 0.12]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.25} />
-        </mesh>
-        <mesh position={[0, 0.21, -0.14]} castShadow>
-          <cylinderGeometry args={[0.026, 0.028, 0.4, 14]} />
-          <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.25} />
-        </mesh>
-        {/* Articulated Horizontal VESA Arms */}
-        <mesh position={[-0.14, 0.34, -0.06]} rotation={[0, -0.4, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.032, 0.032]} />
-          <meshStandardMaterial color="#475569" metalness={0.75} roughness={0.3} />
-        </mesh>
-        <mesh position={[0.22, 0.34, -0.04]} rotation={[0, 0.35, 0]} castShadow>
-          <boxGeometry args={[0.38, 0.032, 0.032]} />
-          <meshStandardMaterial color="#475569" metalness={0.75} roughness={0.3} />
-        </mesh>
-
         {/* Main Code / Reasoning Screen + Top Webcam */}
         <group position={[-0.22, 0.35, 0.03]} rotation={[0, 0.1, 0]}>
-          <RoundedBox args={[0.8, 0.47, 0.035]} radius={0.015} castShadow>
-            <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.4} />
-          </RoundedBox>
           <mesh position={[0, 0, 0.02]}>
             <planeGeometry args={[0.74, 0.41]} />
             <meshBasicMaterial
@@ -476,27 +448,25 @@ export const WorkstationDesk = memo(function WorkstationDesk({
             />
           </mesh>
           {/* Monitor Power LED */}
-          <mesh position={[0.32, -0.215, 0.02]}>
-            <sphereGeometry args={[0.006, 8, 8]} />
-            <meshStandardMaterial color={statusMeta.color} emissive={statusMeta.color} emissiveIntensity={1.5} />
-          </mesh>
-          {/* Top Clip-On Webcam */}
+          <mesh position={[0.32, -0.215, 0.02]} geometry={sharedSphere(0.006, 8)}
+            material={sharedMaterial({
+              color: statusMeta.color,
+              emissive: statusMeta.color,
+              emissiveIntensity: 1.5,
+            })} />
+          {/* Top Clip-On Webcam Lens */}
           <group position={[0, 0.25, 0.01]}>
-            <RoundedBox args={[0.07, 0.026, 0.032]} radius={0.008}>
-              <meshStandardMaterial color="#1e293b" metalness={0.6} roughness={0.3} />
-            </RoundedBox>
-            <mesh position={[0, 0, 0.017]}>
-              <cylinderGeometry args={[0.008, 0.008, 0.006, 12]} />
-              <meshStandardMaterial color="#020617" emissive="#38bdf8" emissiveIntensity={isActive ? 1.2 : 0.2} />
-            </mesh>
+            <mesh position={[0, 0, 0.017]} geometry={sharedCylinder(0.008, 0.008, 0.006)}
+              material={sharedMaterial({
+                color: '#020617',
+                emissive: '#38bdf8',
+                emissiveIntensity: isActive ? 1.2 : 0.2,
+              })} />
           </group>
         </group>
 
         {/* Secondary Live Metrics Screen */}
         <group position={[0.42, 0.35, 0.06]} rotation={[0, -0.22, 0]}>
-          <RoundedBox args={[0.44, 0.47, 0.035]} radius={0.015} castShadow>
-            <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.4} />
-          </RoundedBox>
           <mesh position={[0, 0, 0.02]}>
             <planeGeometry args={[0.38, 0.41]} />
             <meshBasicMaterial map={secondaryTex} toneMapped={false} />
@@ -504,200 +474,62 @@ export const WorkstationDesk = memo(function WorkstationDesk({
         </group>
       </group>
 
-      {/* Articulated Desk Lamp */}
-      <group position={[0.76, 0.77, -0.22]}>
-        <mesh position={[0, 0.015, 0]}>
-          <cylinderGeometry args={[0.06, 0.065, 0.03, 14]} />
-          <meshStandardMaterial color="#334155" metalness={0.7} />
-        </mesh>
-        <mesh position={[0, 0.18, 0]} rotation={[0.15, 0, 0.12]}>
-          <cylinderGeometry args={[0.012, 0.012, 0.34, 8]} />
-          <meshStandardMaterial color="#475569" metalness={0.7} />
-        </mesh>
-        <mesh position={[-0.05, 0.34, 0.04]} rotation={[0, 0, 0.35]}>
-          <boxGeometry args={[0.14, 0.025, 0.05]} />
-          <meshStandardMaterial
-            color="#e2e8f0"
-            emissive={isDark ? '#fde68a' : '#ffffff'}
-            emissiveIntensity={isDark ? 0.9 : 0.3}
-          />
-        </mesh>
-      </group>
-
-      {/* Large Extended Stitched Desk Mat */}
-      <RoundedBox args={[0.96, 0.006, 0.37]} radius={0.003} position={[0.05, 0.772, 0.18]} receiveShadow>
-        <meshStandardMaterial color={isDark ? '#0f172a' : '#334155'} roughness={0.92} />
-      </RoundedBox>
+      {/* Desk Lamp Head (base + arm merged static) */}
+      <mesh position={[0.71, 1.11, -0.18]} rotation={[0, 0, 0.35]}
+        geometry={sharedBox(0.14, 0.025, 0.05)}
+        material={sharedMaterial({
+          color: '#e2e8f0',
+          emissive: isDark ? '#fde68a' : '#ffffff',
+          emissiveIntensity: isDark ? 0.9 : 0.3,
+        })} />
 
       {/* Custom 65% Mechanical Keyboard + Wrist Rest + Coiled Cable */}
       <MechanicalKeyboard accentColor={statusMeta.color} isActive={isActive} isDark={isDark} />
 
-      {/* Sculpted Wireless Pro Mouse + Charging Dock */}
+      {/* Mouse Scroll Wheel (body + dock merged static) */}
       <group position={[0.28, 0.776, 0.17]}>
-        <RoundedBox args={[0.066, 0.024, 0.112]} radius={0.011} position={[0, 0.012, 0]} castShadow>
-          <meshStandardMaterial color={isDark ? '#1e293b' : '#475569'} roughness={0.35} metalness={0.2} />
-        </RoundedBox>
-        {/* Scroll Wheel with Status Glow */}
-        <mesh position={[0, 0.023, -0.026]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.008, 0.008, 0.01, 12]} />
-          <meshStandardMaterial
-            color={statusMeta.color}
-            emissive={statusMeta.color}
-            emissiveIntensity={isActive ? 1.2 : 0.3}
-          />
-        </mesh>
-        {/* Magnetic Charging Dock Puck behind Mouse */}
-        <mesh position={[0.02, 0.006, -0.11]}>
-          <cylinderGeometry args={[0.024, 0.028, 0.012, 14]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.3} />
-        </mesh>
+        <mesh position={[0, 0.023, -0.026]} rotation={[0, 0, Math.PI / 2]}
+          geometry={sharedCylinder(0.008, 0.008, 0.01)}
+          material={sharedMaterial({
+            color: statusMeta.color,
+            emissive: statusMeta.color,
+            emissiveIntensity: isActive ? 1.2 : 0.3,
+          })} />
       </group>
 
-      {/* Studio Headset Stand + Over-Ear Headphones */}
+      {/* Headset Earcups (stand + arch merged static; 2 cups → 1 mesh) */}
       <group position={[-0.74, 0.77, -0.04]} rotation={[0, 0.35, 0]}>
-        <mesh position={[0, 0.008, 0]}>
-          <cylinderGeometry args={[0.06, 0.065, 0.016, 16]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.75} roughness={0.25} />
-        </mesh>
-        <mesh position={[0, 0.125, 0]}>
-          <cylinderGeometry args={[0.009, 0.009, 0.23, 8]} />
-          <meshStandardMaterial color="#475569" metalness={0.8} />
-        </mesh>
-        {/* Headphones Arch + Earcups */}
-        <mesh position={[0, 0.21, 0]} rotation={[0, 0, 0]}>
-          <torusGeometry args={[0.058, 0.011, 8, 18, Math.PI]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.5} />
-        </mesh>
-        {[-0.058, 0.058].map((hx, hi) => (
-          <mesh key={hi} position={[hx, 0.195, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.032, 0.032, 0.024, 14]} />
-            <meshStandardMaterial
-              color="#1e293b"
-              emissive={statusMeta.color}
-              emissiveIntensity={0.25}
-              roughness={0.55}
-            />
-          </mesh>
-        ))}
+        <mesh geometry={getEarcupGeo()}
+          material={sharedMaterial({
+            color: '#1e293b',
+            emissive: statusMeta.color,
+            emissiveIntensity: 0.25,
+            roughness: 0.55,
+          })} />
       </group>
 
-      {/* Ceramic Coffee Mug with Ear Handle & Dark Coffee Surface */}
-      <group position={[-0.65, 0.77, 0.2]}>
-        <mesh position={[0, 0.048, 0]} castShadow>
-          <cylinderGeometry args={[0.04, 0.036, 0.095, 16]} />
-          <meshStandardMaterial color={isDark ? '#e2e8f0' : '#0284c7'} roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.092, 0]}>
-          <cylinderGeometry args={[0.035, 0.035, 0.006, 14]} />
-          <meshStandardMaterial color="#3b1d0f" roughness={0.2} />
-        </mesh>
-        <mesh position={[-0.04, 0.05, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <torusGeometry args={[0.02, 0.0055, 8, 12, Math.PI]} />
-          <meshStandardMaterial color={isDark ? '#e2e8f0' : '#0284c7'} roughness={0.35} />
-        </mesh>
-      </group>
-
-      {/* Pocket Notebook & Metallic Stylus Pen */}
-      <group position={[0.64, 0.774, 0.18]} rotation={[0, -0.18, 0]}>
-        <RoundedBox args={[0.14, 0.012, 0.19]} radius={0.003} castShadow>
-          <meshStandardMaterial color="#1e293b" roughness={0.75} />
-        </RoundedBox>
-        <mesh position={[0.085, 0.009, 0]} rotation={[Math.PI / 2, 0, 0.08]}>
-          <cylinderGeometry args={[0.005, 0.005, 0.14, 8]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
-        </mesh>
-      </group>
-
-      {/* Desk & Project Label */}
-      <SceneText
-        position={[0.62, 0.78, 0.39]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        fontSize={0.072}
+      {/* Desk & Project Label — baked canvas plates, no troika text per desk */}
+      <DeskLabelPlate
+        text={placement.deskLabel}
         color={isDark ? '#94a3b8' : '#475569'}
-        anchorX="center"
-        anchorY="middle"
-      >
-        {placement.deskLabel}
-      </SceneText>
+        position={[0.62, 0.78, 0.39]}
+      />
       {agent.project_name && (
-        <SceneText
-          position={[-0.45, 0.78, 0.39]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          fontSize={0.068}
+        <DeskLabelPlate
+          text={agent.project_name.slice(0, 16)}
           color={agent.project_color || '#38bdf8'}
-          anchorX="center"
-          anchorY="middle"
-        >
-          {agent.project_name.slice(0, 16)}
-        </SceneText>
+          position={[-0.45, 0.78, 0.39]}
+        />
       )}
 
-      {/* Detailed Ergonomic Chair with 5-Star Base, Casters, Armrests & Headrest */}
-      <group position={[0, 0, 0.72]}>
-        {/* 5 Radial Wheel Spokes + Casters */}
-        {[0, 1, 2, 3, 4].map((ci) => {
-          const ang = (ci * Math.PI * 2) / 5;
-          return (
-            <group key={ci} rotation={[0, ang, 0]}>
-              <mesh position={[0, 0.06, 0.15]} rotation={[0.12, 0, 0]}>
-                <boxGeometry args={[0.032, 0.022, 0.3]} />
-                <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.3} />
-              </mesh>
-              <mesh position={[0, 0.024, 0.28]} rotation={[0, 0, Math.PI / 2]}>
-                <cylinderGeometry args={[0.024, 0.024, 0.022, 10]} />
-                <meshStandardMaterial color="#0f172a" roughness={0.6} />
-              </mesh>
-            </group>
-          );
-        })}
-        <mesh position={[0, 0.25, 0]}>
-          <cylinderGeometry args={[0.032, 0.036, 0.36, 12]} />
-          <meshStandardMaterial color="#475569" metalness={0.8} roughness={0.25} />
-        </mesh>
-        {/* Seat Cushion */}
-        <RoundedBox args={[0.5, 0.075, 0.46]} radius={0.03} position={[0, 0.44, 0]} castShadow>
-          <meshStandardMaterial color="#0f172a" roughness={0.75} />
-        </RoundedBox>
-        {/* Padded Left & Right Armrests */}
-        {[-0.27, 0.27].map((ax, ai) => (
-          <group key={ai} position={[ax, 0.56, 0.02]}>
-            <mesh position={[0, -0.06, 0]}>
-              <boxGeometry args={[0.025, 0.13, 0.03]} />
-              <meshStandardMaterial color="#475569" metalness={0.7} />
-            </mesh>
-            <RoundedBox args={[0.055, 0.025, 0.22]} radius={0.008} position={[0, 0.015, -0.02]} castShadow>
-              <meshStandardMaterial color="#1e293b" roughness={0.65} />
-            </RoundedBox>
-          </group>
-        ))}
-        {/* Contoured Backrest + Headrest */}
-        <RoundedBox
-          args={[0.46, 0.56, 0.065]}
-          radius={0.03}
-          position={[0, 0.75, 0.22]}
-          rotation={[0.08, 0, 0]}
-          castShadow
-        >
-          <meshStandardMaterial color="#1e293b" roughness={0.7} />
-        </RoundedBox>
-        <RoundedBox
-          args={[0.26, 0.12, 0.06]}
-          radius={0.028}
-          position={[0, 1.1, 0.24]}
-          rotation={[0.14, 0, 0]}
-          castShadow
-        >
-          <meshStandardMaterial color="#0f172a" roughness={0.7} />
-        </RoundedBox>
-        <mesh position={[0, 0.76, 0.255]} rotation={[0.08, 0, 0]}>
-          <boxGeometry args={[0.28, 0.038, 0.01]} />
-          <meshStandardMaterial
-            color={statusMeta.color}
-            emissive={statusMeta.color}
-            emissiveIntensity={0.65}
-          />
-        </mesh>
-      </group>
+      {/* Chair Back Glow Strip (chair shell merged static) */}
+      <mesh position={[0, 0.76, 0.975]} rotation={[0.08, 0, 0]}
+        geometry={sharedBox(0.28, 0.038, 0.01)}
+        material={sharedMaterial({
+          color: statusMeta.color,
+          emissive: statusMeta.color,
+          emissiveIntensity: 0.65,
+        })} />
     </group>
   );
 });

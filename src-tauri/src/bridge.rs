@@ -25,6 +25,7 @@ use crate::hermes::{
     spawn_session_chat_with_store, stage_attachment_file, toggle_cron_job_entry,
     trigger_cron_job_entry, update_kanban_task_status_entry, SharedChatEvents,
 };
+use crate::snapshot_cache::SharedSnapshotCache;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -35,7 +36,8 @@ use std::thread;
 use std::time::Duration;
 
 const DEFAULT_PORT: u16 = 4789;
-const STREAM_INTERVAL_MS: u64 = 400;
+const STREAM_POLL_MS: u64 = 250;
+const STREAM_HEARTBEAT_MS: u64 = 15_000;
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024; // 8 MB max upload payload
 
 #[derive(Clone)]
@@ -44,6 +46,7 @@ pub struct BridgeState {
     pub active_chat_pids: Arc<Mutex<HashMap<String, u32>>>,
     pub chat_events: SharedChatEvents,
     pub auth_token: Arc<Mutex<Option<String>>>,
+    pub snapshot_cache: SharedSnapshotCache,
 }
 
 /// Read an app env var (`HERMES_OFFICE_3D_<suffix>`), falling back to the
@@ -334,14 +337,23 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
                 "desks": state.max_desks.load(Ordering::Relaxed),
                 "auth_required": auth_required,
                 "remote_control": true,
+                "snapshot_collects": state.snapshot_cache.collects(),
+                "sse_clients": state.snapshot_cache.sse_clients.load(Ordering::Relaxed),
             });
             write_json_ok(&mut stream, &payload);
         }
         "/api/snapshot" | "/snapshot" => {
-            let snapshot = collect_snapshot(state.max_desks.load(Ordering::Relaxed));
-            write_json_ok(&mut stream, &snapshot);
+            // Serve the shared cache — no fs/SQLite rescan per request.
+            // Cold-start race (empty cache) falls back to one direct collect.
+            let body = state.snapshot_cache.snapshot_json();
+            if body.is_empty() {
+                let snapshot = collect_snapshot(state.max_desks.load(Ordering::Relaxed));
+                write_json_ok(&mut stream, &snapshot);
+            } else {
+                let _ = write_raw(&mut stream, "200 OK", "application/json", &body);
+            }
         }
-        "/api/stream" | "/stream" => stream_events(stream, state.max_desks),
+        "/api/stream" | "/stream" => stream_events(stream, state.snapshot_cache),
         "/api/chat/history" => {
             if !is_authorized(&req, &state) {
                 write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
@@ -597,7 +609,38 @@ fn write_body(
     stream.flush()
 }
 
-fn stream_events(mut stream: TcpStream, max_desks: Arc<AtomicUsize>) {
+/// Write a pre-serialized body (shared snapshot cache) without re-serializing.
+fn write_raw(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &str,
+) -> std::io::Result<()> {
+    write_body(stream, status, content_type, body)
+}
+
+/// Guard that tracks live SSE connections for tray-only emit gating.
+struct SseGuard {
+    cache: SharedSnapshotCache,
+}
+
+impl SseGuard {
+    fn new(cache: &SharedSnapshotCache) -> Self {
+        cache.sse_clients.fetch_add(1, Ordering::Relaxed);
+        Self {
+            cache: Arc::clone(cache),
+        }
+    }
+}
+
+impl Drop for SseGuard {
+    fn drop(&mut self) {
+        self.cache.sse_clients.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn stream_events(mut stream: TcpStream, cache: SharedSnapshotCache) {
+    let _guard = SseGuard::new(&cache);
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\n{}Connection: keep-alive\r\n\r\n",
         cors_headers()
@@ -610,16 +653,46 @@ fn stream_events(mut stream: TcpStream, max_desks: Arc<AtomicUsize>) {
         return;
     }
 
-    loop {
-        let snapshot = collect_snapshot(max_desks.load(Ordering::Relaxed));
-        let payload = match serde_json::to_string(&snapshot) {
-            Ok(payload) => payload,
-            Err(_) => break,
-        };
-        let frame = format!("data: {}\n\n", payload);
+    // Wait briefly for the boot seed, then send the current snapshot once.
+    let mut waited = 0u64;
+    let mut body = cache.snapshot_json();
+    while body.is_empty() && waited < 5_000 {
+        thread::sleep(Duration::from_millis(100));
+        waited += 100;
+        body = cache.snapshot_json();
+    }
+    let mut last_fp = cache.fingerprint();
+    if !body.is_empty() {
+        let frame = format!("data: {}\n\n", body);
         if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
-            break;
+            return;
         }
-        thread::sleep(Duration::from_millis(STREAM_INTERVAL_MS));
+    }
+
+    // Change-only relay: the single producer in lib.rs owns collect_snapshot();
+    // this loop only re-sends when the cache fingerprint moves, plus a
+    // periodic SSE comment to keep intermediaries from closing idle streams.
+    let mut since_heartbeat = 0u64;
+    loop {
+        thread::sleep(Duration::from_millis(STREAM_POLL_MS));
+        since_heartbeat += STREAM_POLL_MS;
+        let fp = cache.fingerprint();
+        if fp != last_fp {
+            last_fp = fp;
+            since_heartbeat = 0;
+            let payload = cache.snapshot_json();
+            if payload.is_empty() {
+                continue;
+            }
+            let frame = format!("data: {}\n\n", payload);
+            if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
+                break;
+            }
+        } else if since_heartbeat >= STREAM_HEARTBEAT_MS {
+            since_heartbeat = 0;
+            if stream.write_all(b": keepalive\n\n").is_err() || stream.flush().is_err() {
+                break;
+            }
+        }
     }
 }

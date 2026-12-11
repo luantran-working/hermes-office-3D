@@ -87,14 +87,8 @@ export const Minimap2D = memo(function Minimap2D({
   const worldMinZ = -7.6;
   const worldMaxZ = maxDesks > 12 ? 14.2 : 8.2;
 
-  const toCanvas = (wx: number, wz: number): [number, number] => {
-    const pad = 8;
-    const drawW = size - pad * 2;
-    const drawH = size - pad * 2;
-    const nx = (wx - worldMinX) / (worldMaxX - worldMinX);
-    const nz = (wz - worldMinZ) / (worldMaxZ - worldMinZ);
-    return [pad + nx * drawW, pad + nz * drawH];
-  };
+  // Project world coords to canvas px (used by click hit-testing below).
+  // The rAF draw loop owns its own copy (toC) so prop ticks never restart it.
 
   const toWorld = (cx: number, cy: number): [number, number] => {
     const pad = 8;
@@ -108,12 +102,83 @@ export const Minimap2D = memo(function Minimap2D({
     ];
   };
 
+  // ---- rAF + dirty-flag render loop (t_b616237a) ---------------------------
+  // Previously: setInterval(draw, 85) + effect deps on visibleAgents/
+  // placements (new identity every tick) = teardown + redraw forever, even
+  // fully idle. Now: one persistent rAF loop, latest inputs via ref, redraw
+  // only when the signature or live positions actually change. The animated
+  // radar sweep/pulse runs only while an agent is active; fully idle the
+  // canvas is static (0 draws in 10s idle — see perf overlay counter).
+  const drawInputsRef = useRef({
+    visibleAgents,
+    placements,
+    selectedAgentId,
+    theme,
+    lang,
+    size,
+    compact,
+    maxDesks,
+  });
+  drawInputsRef.current = {
+    visibleAgents,
+    placements,
+    selectedAgentId,
+    theme,
+    lang,
+    size,
+    compact,
+    maxDesks,
+  };
+  const minimapDrawsRef = useRef(0);
+
   useEffect(() => {
+    let raf = 0;
+    let lastSig = '';
+    let lastLiveKey = '';
+    let lastActiveDraw = 0;
+
+    const sigOf = () => {
+      const s = drawInputsRef.current;
+      return [
+        s.size,
+        s.compact ? 1 : 0,
+        s.maxDesks,
+        s.theme,
+        s.lang,
+        s.selectedAgentId ?? '-',
+        s.visibleAgents.map((a) => `${a.id}:${a.status}:${a.has_error ? 1 : 0}`).join(','),
+      ].join('|');
+    };
+
+    const liveKeyOf = () => {
+      const live = livePositionsRef.current;
+      if (live.size === 0) return '';
+      const parts: string[] = [];
+      drawInputsRef.current.visibleAgents.forEach((ag) => {
+        const p = live.get(ag.id);
+        if (p) parts.push(`${ag.id}:${p.x.toFixed(2)},${p.z.toFixed(2)}`);
+      });
+      return parts.join(';');
+    };
+
     const draw = () => {
+      const s = drawInputsRef.current;
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+      const { size, theme: th, lang: lg, visibleAgents: va, placements: pl, selectedAgentId: sel, maxDesks: md, compact: cp } = s;
+
+      const wMinX = -10.2;
+      const wMaxX = 10.2;
+      const wMinZ = -7.6;
+      const wMaxZ = md > 12 ? 14.2 : 8.2;
+      const toC = (wx: number, wz: number): [number, number] => {
+        const pad = 8;
+        const drawW = size - pad * 2;
+        const drawH = size - pad * 2;
+        return [pad + ((wx - wMinX) / (wMaxX - wMinX)) * drawW, pad + ((wz - wMinZ) / (wMaxZ - wMinZ)) * drawH];
+      };
 
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
@@ -122,7 +187,7 @@ export const Minimap2D = memo(function Minimap2D({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const isDark = theme === 'dark';
+      const isDark = th === 'dark';
       ctx.clearRect(0, 0, size, size);
 
       // Floor background
@@ -130,7 +195,7 @@ export const Minimap2D = memo(function Minimap2D({
       ctx.fillRect(0, 0, size, size);
 
       // Subtle radar grid rings around Gateway Core
-      const [coreCx, coreCy] = toCanvas(GATEWAY_CORE_POS[0], GATEWAY_CORE_POS[2]);
+      const [coreCx, coreCy] = toC(GATEWAY_CORE_POS[0], GATEWAY_CORE_POS[2]);
       ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.14)' : 'rgba(2, 132, 199, 0.18)';
       ctx.lineWidth = 1;
       [26, 56, 88, 122].forEach((r) => {
@@ -139,29 +204,35 @@ export const Minimap2D = memo(function Minimap2D({
         ctx.stroke();
       });
 
-      // Animated rotating radar sweep wedge
-      const sweepAng = (performance.now() * 0.0014) % (Math.PI * 2);
-      const grad = ctx.createRadialGradient(coreCx, coreCy, 2, coreCx, coreCy, 95);
-      grad.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
-      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(coreCx, coreCy);
-      ctx.arc(coreCx, coreCy, 95, sweepAng, sweepAng + 0.55);
-      ctx.closePath();
-      ctx.fill();
+      const anyActive = va.some(
+        (a) => a.has_error || a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
+      );
+
+      // Animated radar sweep wedge — only while something is active (idle = static, 0 draws)
+      if (anyActive) {
+        const sweepAng = (performance.now() * 0.0014) % (Math.PI * 2);
+        const grad = ctx.createRadialGradient(coreCx, coreCy, 2, coreCx, coreCy, 95);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(coreCx, coreCy);
+        ctx.arc(coreCx, coreCy, 95, sweepAng, sweepAng + 0.55);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       // Central Aisle Corridor
-      const [aisleL, aisleT] = toCanvas(-1.05, -3.5);
-      const [aisleR, aisleB] = toCanvas(1.05, worldMaxZ - 0.5);
+      const [aisleL, aisleT] = toC(-1.05, -3.5);
+      const [aisleR, aisleB] = toC(1.05, wMaxZ - 0.5);
       ctx.fillStyle = isDark ? 'rgba(30, 41, 59, 0.55)' : 'rgba(148, 163, 184, 0.35)';
       ctx.fillRect(aisleL, aisleT, aisleR - aisleL, aisleB - aisleT);
 
       // Static Landmarks (Core, WC, Coffee, Telemetry, Kanban, Cron)
-      const scaleX = (size - 16) / (worldMaxX - worldMinX);
-      const scaleZ = (size - 16) / (worldMaxZ - worldMinZ);
+      const scaleX = (size - 16) / (wMaxX - wMinX);
+      const scaleZ = (size - 16) / (wMaxZ - wMinZ);
       for (const lm of LANDMARKS) {
-        const [lx, ly] = toCanvas(lm.x, lm.z);
+        const [lx, ly] = toC(lm.x, lm.z);
         const rw = Math.max(6, lm.w * scaleX);
         const rh = Math.max(6, lm.h * scaleZ);
         ctx.fillStyle = `${lm.color}2e`;
@@ -169,7 +240,7 @@ export const Minimap2D = memo(function Minimap2D({
         ctx.lineWidth = 1;
         ctx.fillRect(lx - rw / 2, ly - rh / 2, rw, rh);
         ctx.strokeRect(lx - rw / 2, ly - rh / 2, rw, rh);
-        if (!compact || lm.id === 'core' || lm.id === 'wc' || lm.id === 'coffee') {
+        if (!cp || lm.id === 'core' || lm.id === 'wc' || lm.id === 'coffee') {
           ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
           ctx.font = '700 7.5px "Geist Mono Variable", monospace';
           ctx.textAlign = 'center';
@@ -180,14 +251,14 @@ export const Minimap2D = memo(function Minimap2D({
 
       // Desk rectangles + Live Agent Dots
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
-      visibleAgents.forEach((ag) => {
-        const p = placements.get(ag.id);
+      va.forEach((ag) => {
+        const p = pl.get(ag.id);
         if (!p) return;
-        const meta = getStatusMeta(ag.status, lang);
-        const isSel = ag.id === selectedAgentId;
+        const meta = getStatusMeta(ag.status, lg);
+        const isSel = ag.id === sel;
 
         // Desk footprint
-        const [dx, dy] = toCanvas(p.position[0], p.position[2]);
+        const [dx, dy] = toC(p.position[0], p.position[2]);
         const dw = 1.8 * scaleX;
         const dh = 0.9 * scaleZ;
         ctx.fillStyle = isDark ? 'rgba(51, 65, 85, 0.7)' : 'rgba(100, 116, 139, 0.45)';
@@ -197,7 +268,7 @@ export const Minimap2D = memo(function Minimap2D({
         const live = livePositionsRef.current.get(ag.id);
         const wx = live ? live.x : p.position[0];
         const wz = live ? live.z : p.position[2] + 0.65;
-        const [ax, ay] = toCanvas(wx, wz);
+        const [ax, ay] = toC(wx, wz);
 
         if (isSel || ag.has_error) {
           ctx.strokeStyle = ag.has_error ? `rgba(239, 68, 68, ${0.4 + pulse * 0.6})` : '#ffffff';
@@ -212,25 +283,36 @@ export const Minimap2D = memo(function Minimap2D({
         ctx.arc(ax, ay, isSel ? 4.0 : 3.2, 0, Math.PI * 2);
         ctx.fill();
       });
+
+      minimapDrawsRef.current += 1;
+      (window as unknown as { __minimapDraws?: number }).__minimapDraws = minimapDrawsRef.current;
     };
 
-    draw();
-    const id = window.setInterval(draw, 85);
-    return () => window.clearInterval(id);
-    // toCanvas / world* are render-scope helpers derived from props; adding them
-    // would restart the 85ms draw interval on every render.
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const sig = sigOf();
+      const liveKey = liveKeyOf();
+      const s = drawInputsRef.current;
+      const anyActive = s.visibleAgents.some(
+        (a) => a.has_error || a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
+      );
+      if (sig !== lastSig || liveKey !== lastLiveKey) {
+        lastSig = sig;
+        lastLiveKey = liveKey;
+        lastActiveDraw = now;
+        draw();
+      } else if (anyActive && now - lastActiveDraw >= 120) {
+        // Active scene: keep the sweep/pulse alive at ~8fps, not 60.
+        lastActiveDraw = now;
+        draw();
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+    // Runs once: inputs flow through drawInputsRef so prop ticks never
+    // restart the loop (the old dep array did exactly that).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    visibleAgents,
-    placements,
-    selectedAgentId,
-    livePositionsRef,
-    theme,
-    lang,
-    size,
-    compact,
-    maxDesks,
-  ]);
+  }, []);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

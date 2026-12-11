@@ -1,4 +1,5 @@
 mod hermes;
+mod snapshot_cache;
 #[cfg(desktop)]
 mod bridge;
 
@@ -10,13 +11,14 @@ use hermes::{
     trigger_cron_job_entry, update_kanban_task_status_entry, ChatMessageItem, LabSnapshot,
     SharedChatEvents,
 };
+use snapshot_cache::{has_active_lease, SharedSnapshotCache, SnapshotCache};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[cfg(desktop)]
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 #[cfg(desktop)]
@@ -29,6 +31,7 @@ struct PollerConfig {
     #[allow(dead_code)]
     chat_events: SharedChatEvents,
     bridge_token: Arc<Mutex<Option<String>>>,
+    snapshot_cache: SharedSnapshotCache,
 }
 
 fn bridge_token_file() -> PathBuf {
@@ -50,10 +53,15 @@ fn load_initial_bridge_token() -> Option<String> {
 
 #[tauri::command]
 fn get_lab_snapshot(state: State<PollerConfig>, max_desks: Option<usize>) -> LabSnapshot {
-    let limit = max_desks.unwrap_or_else(|| state.max_desks.load(Ordering::Relaxed));
     if let Some(m) = max_desks {
         state.max_desks.store(m.clamp(4, 24), Ordering::Relaxed);
     }
+    // Serve the shared cache (fresh to <1 active tick) instead of a full
+    // fs+SQLite rescan per call. Cold-start fallback collects once.
+    if let Some(cached) = state.snapshot_cache.snapshot_clone() {
+        return cached;
+    }
+    let limit = max_desks.unwrap_or_else(|| state.max_desks.load(Ordering::Relaxed));
     collect_snapshot(limit)
 }
 
@@ -229,25 +237,78 @@ fn setup_system_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn start_telemetry_poller(app: AppHandle, max_desks: Arc<AtomicUsize>) {
+/// Single telemetry producer: the ONLY thread that calls `collect_snapshot()`.
+/// Emits `lab-snapshot` only when the cheap fingerprint changes; cadence is
+/// 400ms while any lease/work is active, 1000ms when idle. Sleep is anchored
+/// to the tick start so a slow scan doesn't drift the schedule. When the main
+/// window is hidden (tray-only) and no SSE client is attached, the cache still
+/// refreshes but no WebView2 emit happens.
+fn start_telemetry_poller(
+    app: AppHandle,
+    max_desks: Arc<AtomicUsize>,
+    cache: SharedSnapshotCache,
+) {
+    // Seed synchronously so HTTP/SSE/commands have data from boot.
+    let seed = collect_snapshot(max_desks.load(Ordering::Relaxed));
+    cache.seed(seed);
+    if let Some(first) = cache.snapshot_clone() {
+        let _ = app.emit("lab-snapshot", &first);
+    }
     thread::spawn(move || loop {
+        let tick = Instant::now();
         let limit = max_desks.load(Ordering::Relaxed);
         let snapshot = collect_snapshot(limit);
+        let active = has_active_lease(&snapshot);
+        let (changed, _fp) = cache.update(snapshot);
 
-        #[cfg(desktop)]
-        if let Some(tray) = app.tray_by_id("main-tray") {
-            let active = snapshot
-                .agents
-                .iter()
-                .filter(|a| matches!(a.status.as_str(), "thinking" | "tool_use" | "working"))
-                .count();
-            let err_cnt = snapshot.agents.iter().filter(|a| a.has_error).count();
-            let tip = format!("Hermes Office 3D — {} active · {} err", active, err_cnt);
-            let _ = tray.set_tooltip(Some(&tip));
+        if changed {
+            // Tray tooltip follows the same change signal (no extra scan).
+            #[cfg(desktop)]
+            if let Some(tray) = app.tray_by_id("main-tray") {
+                if let Some(cur) = cache.snapshot_clone() {
+                    let active_n = cur
+                        .agents
+                        .iter()
+                        .filter(|a| {
+                            matches!(a.status.as_str(), "thinking" | "tool_use" | "working")
+                        })
+                        .count();
+                    let err_cnt = cur.agents.iter().filter(|a| a.has_error).count();
+                    let tip = format!("Hermes Office 3D — {} active · {} err", active_n, err_cnt);
+                    let _ = tray.set_tooltip(Some(&tip));
+                }
+            }
+
+            let window_visible: bool = {
+                #[cfg(desktop)]
+                {
+                    app.get_webview_window("main")
+                        .map(|w| w.is_visible().unwrap_or(true))
+                        .unwrap_or(true)
+                }
+                #[cfg(not(desktop))]
+                {
+                    true
+                }
+            };
+            let sse_attached = cache.sse_clients.load(Ordering::Relaxed) > 0;
+            if window_visible || sse_attached {
+                if let Some(cur) = cache.snapshot_clone() {
+                    let _ = app.emit("lab-snapshot", &cur);
+                }
+            }
         }
 
-        let _ = app.emit("lab-snapshot", &snapshot);
-        thread::sleep(Duration::from_millis(400));
+        // Adaptive cadence anchored to tick start (no drift when busy).
+        let cadence = if active {
+            Duration::from_millis(400)
+        } else {
+            Duration::from_millis(1000)
+        };
+        let elapsed = tick.elapsed();
+        if elapsed < cadence {
+            thread::sleep(cadence - elapsed);
+        }
     });
 }
 
@@ -257,7 +318,9 @@ pub fn run() {
     let active_chat_pids = Arc::new(Mutex::new(HashMap::new()));
     let chat_events: SharedChatEvents = Arc::new(Mutex::new(HashMap::new()));
     let bridge_token = Arc::new(Mutex::new(load_initial_bridge_token()));
+    let snapshot_cache: SharedSnapshotCache = Arc::new(SnapshotCache::new());
     let poller_desks = Arc::clone(&max_desks);
+    let poller_cache = Arc::clone(&snapshot_cache);
 
     #[cfg(desktop)]
     let bridge_state = bridge::BridgeState {
@@ -265,6 +328,7 @@ pub fn run() {
         active_chat_pids: Arc::clone(&active_chat_pids),
         chat_events: Arc::clone(&chat_events),
         auth_token: Arc::clone(&bridge_token),
+        snapshot_cache: Arc::clone(&snapshot_cache),
     };
 
     let mut builder = tauri::Builder::default();
@@ -302,6 +366,7 @@ pub fn run() {
             active_chat_pids,
             chat_events,
             bridge_token,
+            snapshot_cache,
         })
         .setup(move |app| {
             #[cfg(desktop)]
@@ -309,7 +374,7 @@ pub fn run() {
                 let _ = setup_system_tray(app.handle());
                 bridge::start(bridge_state);
             }
-            start_telemetry_poller(app.handle().clone(), poller_desks);
+            start_telemetry_poller(app.handle().clone(), poller_desks, poller_cache);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

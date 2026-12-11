@@ -1,11 +1,12 @@
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
@@ -198,7 +199,15 @@ pub struct LabSnapshot {
     pub events: Vec<LiveLogEvent>,
     pub stats: SystemStats,
     pub collected_at: f64,
+    /// Wall time spent inside `collect_snapshot()` in milliseconds.
+    /// Always `Some` for live snapshots; `None` for demo/legacy payloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collect_ms: Option<f64>,
 }
+
+/// Fallback Hermes home probed once per process (3 x exists() syscalls saved
+/// on every call; HERMES_HOME env override is still honoured live).
+static CACHED_HERMES_HOME_FALLBACK: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn resolve_hermes_home() -> PathBuf {
     if let Ok(custom) = std::env::var("HERMES_HOME") {
@@ -207,19 +216,23 @@ pub fn resolve_hermes_home() -> PathBuf {
             return p;
         }
     }
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        let p = PathBuf::from(local).join("hermes");
-        if p.exists() {
-            return p;
-        }
-    }
-    if let Ok(home) = std::env::var("USERPROFILE") {
-        let p = PathBuf::from(home).join(".hermes");
-        if p.exists() {
-            return p;
-        }
-    }
-    PathBuf::from(".")
+    CACHED_HERMES_HOME_FALLBACK
+        .get_or_init(|| {
+            if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                let p = PathBuf::from(local).join("hermes");
+                if p.exists() {
+                    return p;
+                }
+            }
+            if let Ok(home) = std::env::var("USERPROFILE") {
+                let p = PathBuf::from(home).join(".hermes");
+                if p.exists() {
+                    return p;
+                }
+            }
+            PathBuf::from(".")
+        })
+        .clone()
 }
 
 fn now_unix_secs() -> f64 {
@@ -230,7 +243,45 @@ fn now_unix_secs() -> f64 {
 }
 
 fn truncate_str(s: &str, max_chars: usize) -> String {
-    let cleaned: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Fast path + prefix cut: cap the input at ~2x max_chars BEFORE the
+    // whitespace-collapse allocation. DB rows can be 120KB; collapsing the
+    // whole string just to keep 110 chars cost an alloc + full scan per call.
+    // 2x headroom keeps word-boundary behaviour identical for normal text
+    // (collapse only shrinks), pathological leading-whitespace aside.
+    const HEADROOM: usize = 256;
+    let cut_at = max_chars.saturating_mul(2).saturating_add(HEADROOM);
+    let prefix: &str = if s.len() > cut_at * 4 {
+        // Byte-budget guess first to avoid a char scan on huge inputs, then
+        // snap to a char boundary.
+        let mut end = cut_at * 4;
+        if end > s.len() {
+            end = s.len();
+        }
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        &s[..end]
+    } else {
+        s
+    };
+    // If the prefix already exceeds the char budget incl. headroom, trim it
+    // to avoid the intermediate Vec on giant single-line blobs.
+    let work: &str = if prefix.chars().count() > cut_at {
+        let mut end = 0usize;
+        for (count, (idx, _)) in prefix.char_indices().enumerate() {
+            if count >= cut_at {
+                break;
+            }
+            end = idx;
+        }
+        // `end` is the byte index of the last kept char's start; extend to
+        // its end.
+        let last_len = prefix[end..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
+        &prefix[..end + last_len]
+    } else {
+        prefix
+    };
+    let cleaned: String = work.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out = String::new();
     for (idx, ch) in cleaned.chars().enumerate() {
         if idx >= max_chars {
@@ -359,12 +410,26 @@ fn read_processes(home: &Path) -> Vec<ProcessInfo> {
     };
 
     let log_dir = home.join("logs").join("process-output");
+    // One readdir instead of one exists() syscall per row (378 rows/tick).
+    // Missing dir -> empty set, same as before (every exists() was false).
+    let mut has_log: HashSet<String> = HashSet::new();
+    if let Ok(rd) = fs::read_dir(&log_dir) {
+        for entry in rd.flatten() {
+            if let Some(stem) = entry.path().file_stem().and_then(|s| s.to_str()) {
+                has_log.insert(stem.to_string());
+            }
+        }
+    }
     arr.into_iter()
         .filter_map(|item| {
             let session_id = item.get("session_id")?.as_str()?.to_string();
             let command = item.get("command")?.as_str().unwrap_or("").to_string();
             let pid = item.get("pid").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-            let cwd = item.get("cwd").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let cwd = item
+                .get("cwd")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
             let parent_session_id = item
                 .get("parent_session_id")
                 .and_then(|x| x.as_str())
@@ -374,8 +439,7 @@ fn read_processes(home: &Path) -> Vec<ProcessInfo> {
                 .get("started_at")
                 .and_then(|x| x.as_f64())
                 .unwrap_or(0.0);
-            let output_file = log_dir.join(format!("{}.log", session_id));
-            let has_output_log = output_file.exists();
+            let has_output_log = has_log.contains(&session_id);
             Some(ProcessInfo {
                 session_id,
                 command: truncate_str(&command, 100),
@@ -431,6 +495,29 @@ fn parse_kv_int(line: &str, key: &str) -> Option<i64> {
     digits.parse::<i64>().ok()
 }
 
+/// (len, mtime_nanos) signature: one stat() per tick decides whether the
+/// 48KB tail re-read + re-parse can be skipped entirely.
+fn file_sig(path: &Path) -> Option<(u64, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    Some((meta.len(), mtime))
+}
+
+type AgentLogParsed = (
+    Vec<LiveLogEvent>,
+    HashMap<String, (String, Option<String>, String)>,
+    HashMap<String, i64>,
+);
+static AGENT_LOG_CACHE: Mutex<Option<(u64, u64, AgentLogParsed)>> = Mutex::new(None);
+
+type ErrorLogParsed = (Vec<ErrorAlert>, HashMap<String, String>);
+static ERROR_LOG_CACHE: Mutex<Option<(u64, u64, ErrorLogParsed)>> = Mutex::new(None);
+
 fn parse_agent_logs(
     home: &Path,
 ) -> (
@@ -439,6 +526,40 @@ fn parse_agent_logs(
     HashMap<String, i64>,
 ) {
     let log_path = home.join("logs").join("agent.log");
+    // Unchanged file (same len + mtime) -> reuse last tick's parse.
+    // Log rotation/truncation changes len, forcing a re-read.
+    if let Some((len, ts)) = file_sig(&log_path) {
+        if let Ok(guard) = AGENT_LOG_CACHE.lock() {
+            if let Some((c_len, c_ts, ref parsed)) = *guard {
+                if c_len == len && c_ts == ts {
+                    return parsed.clone();
+                }
+            }
+        }
+    } else if let Ok(guard) = AGENT_LOG_CACHE.lock() {
+        // Missing file: only reuse the cached empty result when it was also
+        // recorded as missing.
+        if let Some((c_len, c_ts, ref parsed)) = *guard {
+            if c_len == u64::MAX && c_ts == 0 {
+                return parsed.clone();
+            }
+        }
+    }
+    let parsed = parse_agent_logs_inner(&log_path);
+    let (len, ts) = file_sig(&log_path).unwrap_or((u64::MAX, 0));
+    if let Ok(mut guard) = AGENT_LOG_CACHE.lock() {
+        *guard = Some((len, ts, parsed.clone()));
+    }
+    parsed
+}
+
+fn parse_agent_logs_inner(
+    log_path: &Path,
+) -> (
+    Vec<LiveLogEvent>,
+    HashMap<String, (String, Option<String>, String)>,
+    HashMap<String, i64>,
+) {
     let lines = read_tail_lines(&log_path, 48 * 1024);
 
     let mut events = Vec::new();
@@ -529,6 +650,30 @@ fn parse_agent_logs(
 
 fn parse_error_logs(home: &Path) -> (Vec<ErrorAlert>, HashMap<String, String>) {
     let err_path = home.join("logs").join("errors.log");
+    if let Some((len, ts)) = file_sig(&err_path) {
+        if let Ok(guard) = ERROR_LOG_CACHE.lock() {
+            if let Some((c_len, c_ts, ref parsed)) = *guard {
+                if c_len == len && c_ts == ts {
+                    return parsed.clone();
+                }
+            }
+        }
+    } else if let Ok(guard) = ERROR_LOG_CACHE.lock() {
+        if let Some((c_len, c_ts, ref parsed)) = *guard {
+            if c_len == u64::MAX && c_ts == 0 {
+                return parsed.clone();
+            }
+        }
+    }
+    let parsed = parse_error_logs_inner(&err_path);
+    let (len, ts) = file_sig(&err_path).unwrap_or((u64::MAX, 0));
+    if let Ok(mut guard) = ERROR_LOG_CACHE.lock() {
+        *guard = Some((len, ts, parsed.clone()));
+    }
+    parsed
+}
+
+fn parse_error_logs_inner(err_path: &Path) -> (Vec<ErrorAlert>, HashMap<String, String>) {
     let lines = read_tail_lines(&err_path, 32 * 1024);
 
     let mut alerts = Vec::new();
@@ -639,15 +784,13 @@ fn read_cron_jobs(home: &Path) -> Vec<CronJobInfo> {
 
 fn read_kanban_tasks(home: &Path) -> Vec<KanbanTask> {
     let kpath = home.join("kanban.db");
-    if !kpath.exists() {
-        return Vec::new();
-    }
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Ok(conn) = Connection::open_with_flags(&kpath, flags) else {
-        return Vec::new();
-    };
-    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+    with_cached_ro_conn(&KANBAN_CONN, &kpath, |conn| {
+        read_kanban_tasks_inner(conn)
+    })
+    .unwrap_or_default()
+}
 
+fn read_kanban_tasks_inner(conn: &Connection) -> Vec<KanbanTask> {
     let mut tasks = Vec::new();
     let sql = "
         SELECT id, title, status, COALESCE(priority, 0), assignee, session_id,
@@ -871,15 +1014,13 @@ fn color_for_slug(slug: &str) -> String {
 
 fn read_projects(home: &Path) -> Vec<ProjectInfo> {
     let ppath = home.join("projects.db");
-    if !ppath.exists() {
-        return Vec::new();
-    }
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Ok(conn) = Connection::open_with_flags(&ppath, flags) else {
-        return Vec::new();
-    };
-    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+    with_cached_ro_conn(&PROJECTS_CONN, &ppath, |conn| {
+        read_projects_inner(conn)
+    })
+    .unwrap_or_default()
+}
 
+fn read_projects_inner(conn: &Connection) -> Vec<ProjectInfo> {
     let mut out = Vec::new();
     if let Ok(mut stmt) = conn.prepare(
         "SELECT id, slug, name, color, primary_path FROM projects WHERE COALESCE(archived, 0) = 0",
@@ -973,6 +1114,56 @@ fn infer_agent_project(
 }
 
 static PREV_CPU_TIMES: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+
+/// Long-lived read-only SQLite handles, one per thread (the telemetry
+/// producer is a single thread, so this is effectively one connection per DB
+/// kept across ticks). Reopened automatically when the file's (len, mtime)
+/// signature changes (rotation/replace) or the path changes.
+/// query_only + busy_timeout(100ms) preserved: never locks Hermes' DBs.
+fn open_readonly_conn(path: &Path) -> Option<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(path, flags).ok()?;
+    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+    Some(conn)
+}
+
+/// Cached read-only handle: (db path, len, mtime_nanos, connection).
+type RoConnSlot = RefCell<Option<(PathBuf, u64, u64, Connection)>>;
+
+thread_local! {
+    static STATE_CONN: RoConnSlot = const { RefCell::new(None) };
+    static KANBAN_CONN: RoConnSlot = const { RefCell::new(None) };
+    static PROJECTS_CONN: RoConnSlot = const { RefCell::new(None) };
+}
+
+/// Run `f` with the thread's cached read-only connection for `path`,
+/// reopening when the file changed. Returns `None` when the DB can't be
+/// opened at all (caller falls back to the previous empty behaviour).
+fn with_cached_ro_conn<T>(
+    cell: &'static std::thread::LocalKey<RoConnSlot>,
+    path: &Path,
+    f: impl FnOnce(&Connection) -> T,
+) -> Option<T> {
+    cell.with(|slot| {
+        let mut borrow = slot.borrow_mut();
+        let sig = file_sig(path);
+        let stale = match (&*borrow, &sig) {
+            (Some((p, l, t, _)), Some((nl, nt))) => p != path || *l != *nl || *t != *nt,
+            (Some(_), None) => true,
+            (None, _) => true,
+        };
+        if stale {
+            let fresh = sig.and_then(|(l, t)| {
+                open_readonly_conn(path).map(|c| (path.to_path_buf(), l, t, c))
+            });
+            // Missing file: don't keep a dead handle around.
+            *borrow = fresh;
+        }
+        borrow
+            .as_ref()
+            .map(|(_, _, _, conn)| f(conn))
+    })
+}
 
 #[cfg(target_os = "windows")]
 fn collect_host_metrics() -> HostMetrics {
@@ -1106,7 +1297,206 @@ fn collect_host_metrics() -> HostMetrics {
     }
 }
 
+struct SessionRow {
+    id: String,
+    source: String,
+    display_name: Option<String>,
+    title_opt: Option<String>,
+    model_opt: Option<String>,
+    parent_session_id: Option<String>,
+    session_cwd: Option<String>,
+    started_at: f64,
+    ended_at: Option<f64>,
+    last_activity_at: f64,
+    message_count: i64,
+    tool_call_count: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+}
+
+struct MsgRow {
+    id: i64,
+    role: String,
+    tool_name: Option<String>,
+    finish_reason: Option<String>,
+    /// SUBSTR(content, 1, 2048): previews keep 110 chars after collapse,
+    /// so output is identical while 120KB blobs never cross the wire.
+    content_head: String,
+    tool_calls: Option<String>,
+    timestamp: f64,
+}
+
+struct StateParts {
+    stats: SystemStats,
+    active_leases: HashSet<String>,
+    sessions: Vec<SessionRow>,
+    messages_by_session: HashMap<String, Vec<MsgRow>>,
+    delegations: Vec<DelegationInfo>,
+}
+
+/// Single prepare + single scan for the 10 newest messages of ALL visible
+/// sessions (window function) — replaces N per-agent prepares per tick.
+fn read_recent_messages_batched(
+    conn: &Connection,
+    session_ids: &[String],
+) -> HashMap<String, Vec<MsgRow>> {
+    let mut out: HashMap<String, Vec<MsgRow>> = HashMap::new();
+    if session_ids.is_empty() {
+        return out;
+    }
+    let placeholders = session_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!(
+        "SELECT session_id, id, role, tool_name, finish_reason, content_head, tool_calls, timestamp FROM (
+           SELECT session_id, id, role, tool_name, finish_reason,
+                  SUBSTR(COALESCE(content, ''), 1, 2048) AS content_head,
+                  tool_calls, timestamp,
+                  ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY id DESC) AS rn
+           FROM messages WHERE session_id IN ({})
+         ) WHERE rn <= 10 ORDER BY session_id, id DESC",
+        placeholders
+    );
+    if let Ok(mut stmt) = conn.prepare(&sql) {
+        let params = rusqlite::params_from_iter(session_ids.iter());
+        if let Ok(rows) = stmt.query_map(params, |mrow| {
+            Ok((
+                mrow.get::<_, String>(0)?,
+                mrow.get::<_, i64>(1)?,
+                mrow.get::<_, String>(2)?,
+                mrow.get::<_, Option<String>>(3)?,
+                mrow.get::<_, Option<String>>(4)?,
+                mrow.get::<_, String>(5)?,
+                mrow.get::<_, Option<String>>(6)?,
+                mrow.get::<_, f64>(7)?,
+            ))
+        }) {
+            for m in rows.flatten() {
+                out.entry(m.0.clone()).or_default().push(MsgRow {
+                    id: m.1,
+                    role: m.2,
+                    tool_name: m.3,
+                    finish_reason: m.4,
+                    content_head: m.5,
+                    tool_calls: m.6,
+                    timestamp: m.7,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Everything that needs state.db, served from the thread's long-lived
+/// read-only handle: 1 connection per tick instead of 1 open + N prepares.
+fn collect_state_parts(
+    conn: &Connection,
+    desk_limit: i64,
+    now: f64,
+    turn_tokens_by_session: &HashMap<String, i64>,
+) -> StateParts {
+    let mut stats = read_system_stats(conn, now);
+
+    // 1. Active turn leases
+    let mut active_leases: HashSet<String> = HashSet::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT conversation_id FROM session_turn_leases") {
+        if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
+            for r in rows.flatten() {
+                active_leases.insert(r);
+            }
+        }
+    }
+
+    // Add live un-flushed tokens for active leased turns from agent.log
+    let in_flight: i64 = active_leases
+        .iter()
+        .filter_map(|sid| turn_tokens_by_session.get(sid))
+        .sum();
+    stats.in_flight_tokens = in_flight;
+
+    // 2. Recent sessions
+    let mut sessions: Vec<SessionRow> = Vec::new();
+    let session_sql = "
+        SELECT id, source, display_name, title, model, parent_session_id, cwd,
+               started_at, ended_at, COALESCE(last_activity_at, started_at) as last_act,
+               COALESCE(message_count, 0), COALESCE(tool_call_count, 0),
+               COALESCE(input_tokens, 0), COALESCE(output_tokens, 0)
+        FROM sessions
+        WHERE COALESCE(hidden, 0) = 0
+          AND (COALESCE(message_count, 0) > 0 OR id IN (SELECT conversation_id FROM session_turn_leases))
+        ORDER BY
+          CASE WHEN id IN (SELECT conversation_id FROM session_turn_leases) THEN 0 ELSE 1 END,
+          COALESCE(last_activity_at, started_at) DESC
+        LIMIT ?1
+    ";
+    if let Ok(mut stmt) = conn.prepare(session_sql) {
+        if let Ok(rows) = stmt.query_map([desk_limit], |row| {
+            Ok(SessionRow {
+                id: row.get::<_, String>(0)?,
+                source: row.get::<_, String>(1)?,
+                display_name: row.get::<_, Option<String>>(2)?,
+                title_opt: row.get::<_, Option<String>>(3)?,
+                model_opt: row.get::<_, Option<String>>(4)?,
+                parent_session_id: row.get::<_, Option<String>>(5)?,
+                session_cwd: row.get::<_, Option<String>>(6)?,
+                started_at: row.get::<_, f64>(7)?,
+                ended_at: row.get::<_, Option<f64>>(8)?,
+                last_activity_at: row.get::<_, f64>(9)?,
+                message_count: row.get::<_, i64>(10)?,
+                tool_call_count: row.get::<_, i64>(11)?,
+                input_tokens: row.get::<_, i64>(12)?,
+                output_tokens: row.get::<_, i64>(13)?,
+            })
+        }) {
+            sessions.extend(rows.flatten());
+        }
+    }
+
+    let ids: Vec<String> = sessions.iter().map(|s| s.id.clone()).collect();
+    let messages_by_session = read_recent_messages_batched(conn, &ids);
+
+    // 3. Recent async delegations
+    let mut delegations: Vec<DelegationInfo> = Vec::new();
+    if let Ok(mut dstmt) = conn.prepare(
+        "SELECT delegation_id, parent_session_id, origin_session_id, state, dispatched_at, completed_at, COALESCE(task_json, '')
+         FROM async_delegations
+         ORDER BY dispatched_at DESC
+         LIMIT 10",
+    ) {
+        if let Ok(drows) = dstmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, f64>(4)?,
+                row.get::<_, Option<f64>>(5)?,
+                row.get::<_, String>(6)?,
+            ))
+        }) {
+            for d in drows.flatten() {
+                delegations.push(DelegationInfo {
+                    delegation_id: d.0,
+                    parent_session_id: d.1,
+                    origin_session_id: d.2,
+                    state: d.3,
+                    dispatched_at: d.4,
+                    completed_at: d.5,
+                    summary: truncate_str(&d.6, 100),
+                });
+            }
+        }
+    }
+
+    StateParts {
+        stats,
+        active_leases,
+        sessions,
+        messages_by_session,
+        delegations,
+    }
+}
+
 pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
+    let t0 = std::time::Instant::now();
     let desk_limit = max_desks.clamp(4, 24) as i64;
     let home = resolve_hermes_home();
     let db_path = home.join("state.db");
@@ -1138,11 +1528,13 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             events,
             stats: empty_system_stats(),
             collected_at: now,
+            collect_ms: Some(t0.elapsed().as_secs_f64() * 1000.0),
         };
     }
 
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Ok(conn) = Connection::open_with_flags(&db_path, flags) else {
+    let Some(parts) = with_cached_ro_conn(&STATE_CONN, &db_path, |conn| {
+        collect_state_parts(conn, desk_limit, now, &turn_tokens_by_session)
+    }) else {
         return LabSnapshot {
             hermes_home: home.to_string_lossy().to_string(),
             hermes_found: false,
@@ -1159,83 +1551,41 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
             events,
             stats: empty_system_stats(),
             collected_at: now,
+            collect_ms: Some(t0.elapsed().as_secs_f64() * 1000.0),
         };
     };
-    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
-    let mut stats = read_system_stats(&conn, now);
-
-    // 1. Active turn leases
-    let mut active_leases: HashSet<String> = HashSet::new();
-    if let Ok(mut stmt) = conn.prepare("SELECT conversation_id FROM session_turn_leases") {
-        if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
-            for r in rows.flatten() {
-                active_leases.insert(r);
-            }
-        }
-    }
-
-    // Add live un-flushed tokens for active leased turns from agent.log
-    let in_flight: i64 = active_leases
-        .iter()
-        .filter_map(|sid| turn_tokens_by_session.get(sid))
-        .sum();
-    stats.in_flight_tokens = in_flight;
+    let StateParts {
+        stats,
+        active_leases,
+        sessions,
+        messages_by_session,
+        delegations,
+    } = parts;
 
     // 2. Recent sessions
     let mut agents: Vec<AgentNode> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
 
-    let session_sql = "
-        SELECT id, source, display_name, title, model, parent_session_id, cwd,
-               started_at, ended_at, COALESCE(last_activity_at, started_at) as last_act,
-               COALESCE(message_count, 0), COALESCE(tool_call_count, 0),
-               COALESCE(input_tokens, 0), COALESCE(output_tokens, 0)
-        FROM sessions
-        WHERE COALESCE(hidden, 0) = 0
-          AND (COALESCE(message_count, 0) > 0 OR id IN (SELECT conversation_id FROM session_turn_leases))
-        ORDER BY
-          CASE WHEN id IN (SELECT conversation_id FROM session_turn_leases) THEN 0 ELSE 1 END,
-          COALESCE(last_activity_at, started_at) DESC
-        LIMIT ?1
-    ";
+    for srow in sessions {
+        let SessionRow {
+            id,
+            source,
+            display_name,
+            title_opt,
+            model_opt,
+            parent_session_id,
+            session_cwd,
+            started_at,
+            ended_at,
+            last_activity_at,
+            message_count,
+            tool_call_count,
+            input_tokens,
+            output_tokens,
+        } = srow;
 
-    if let Ok(mut stmt) = conn.prepare(session_sql) {
-        if let Ok(rows) = stmt.query_map([desk_limit], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-                row.get::<_, f64>(7)?,
-                row.get::<_, Option<f64>>(8)?,
-                row.get::<_, f64>(9)?,
-                row.get::<_, i64>(10)?,
-                row.get::<_, i64>(11)?,
-                row.get::<_, i64>(12)?,
-                row.get::<_, i64>(13)?,
-            ))
-        }) {
-            for r in rows.flatten() {
-                let (
-                    id,
-                    source,
-                    display_name,
-                    title_opt,
-                    model_opt,
-                    parent_session_id,
-                    session_cwd,
-                    started_at,
-                    ended_at,
-                    last_activity_at,
-                    message_count,
-                    tool_call_count,
-                    input_tokens,
-                    output_tokens,
-                ) = r;
-
+        {
+            {
                 seen_ids.insert(id.clone());
                 let title = title_opt.clone().unwrap_or_else(|| "Untitled task".to_string());
                 let name = clean_agent_name(
@@ -1254,54 +1604,41 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
                 let mut latest_tool_name: Option<String> = None;
                 let mut latest_preview = String::new();
 
-                if let Ok(mut mstmt) = conn.prepare(
-                    "SELECT id, role, tool_name, finish_reason, COALESCE(content, ''), tool_calls, timestamp
-                     FROM messages
-                     WHERE session_id = ?1
-                     ORDER BY id DESC
-                     LIMIT 10",
-                ) {
-                    if let Ok(mrows) = mstmt.query_map([&id], |mrow| {
-                        Ok((
-                            mrow.get::<_, i64>(0)?,
-                            mrow.get::<_, String>(1)?,
-                            mrow.get::<_, Option<String>>(2)?,
-                            mrow.get::<_, Option<String>>(3)?,
-                            mrow.get::<_, String>(4)?,
-                            mrow.get::<_, Option<String>>(5)?,
-                            mrow.get::<_, f64>(6)?,
-                        ))
-                    }) {
-                        for (idx, m) in mrows.flatten().enumerate() {
-                            let (mid, mrole, mtool, mfinish, mcontent, mtool_calls, mts) = m;
-                            let extracted_tc =
-                                extract_tool_from_tool_calls_json(mtool_calls.as_deref());
-                            let eff_tool = mtool.clone().or(extracted_tc);
+                // Pre-batched: 10 newest messages for every session came from
+                // ONE window-function query (no per-agent prepare, content
+                // capped at 2048 chars). tool_calls JSON parsed lazily only
+                // when tool_name is null.
+                if let Some(msgs) = messages_by_session.get(&id) {
+                    for (idx, m) in msgs.iter().enumerate() {
+                        let eff_tool = m.tool_name.clone().or_else(|| {
+                            m.tool_calls
+                                .as_deref()
+                                .and_then(|s| extract_tool_from_tool_calls_json(Some(s)))
+                        });
 
-                            let preview = if !mcontent.trim().is_empty() {
-                                truncate_str(&mcontent, 110)
-                            } else if let Some(ref t) = eff_tool {
-                                format!("Calling tool: {}", t)
-                            } else {
-                                format!("({})", mrole)
-                            };
+                        let preview = if !m.content_head.trim().is_empty() {
+                            truncate_str(&m.content_head, 110)
+                        } else if let Some(ref t) = eff_tool {
+                            format!("Calling tool: {}", t)
+                        } else {
+                            format!("({})", m.role)
+                        };
 
-                            if idx == 0 {
-                                latest_msg_role = Some(mrole.clone());
-                                latest_finish_reason = mfinish.clone();
-                                latest_tool_name = eff_tool.clone();
-                                latest_preview = preview.clone();
-                            }
-
-                            recent_steps.push(AgentStep {
-                                id: mid,
-                                role: mrole,
-                                tool_name: eff_tool,
-                                finish_reason: mfinish,
-                                preview,
-                                timestamp: mts,
-                            });
+                        if idx == 0 {
+                            latest_msg_role = Some(m.role.clone());
+                            latest_finish_reason = m.finish_reason.clone();
+                            latest_tool_name = eff_tool.clone();
+                            latest_preview = preview.clone();
                         }
+
+                        recent_steps.push(AgentStep {
+                            id: m.id,
+                            role: m.role.clone(),
+                            tool_name: eff_tool,
+                            finish_reason: m.finish_reason.clone(),
+                            preview,
+                            timestamp: m.timestamp,
+                        });
                     }
                 }
                 recent_steps.reverse();
@@ -1432,39 +1769,6 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
         }
     }
 
-    // 3. Recent async delegations
-    let mut delegations: Vec<DelegationInfo> = Vec::new();
-    if let Ok(mut dstmt) = conn.prepare(
-        "SELECT delegation_id, parent_session_id, origin_session_id, state, dispatched_at, completed_at, COALESCE(task_json, '')
-         FROM async_delegations
-         ORDER BY dispatched_at DESC
-         LIMIT 10",
-    ) {
-        if let Ok(drows) = dstmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, f64>(4)?,
-                row.get::<_, Option<f64>>(5)?,
-                row.get::<_, String>(6)?,
-            ))
-        }) {
-            for d in drows.flatten() {
-                delegations.push(DelegationInfo {
-                    delegation_id: d.0,
-                    parent_session_id: d.1,
-                    origin_session_id: d.2,
-                    state: d.3,
-                    dispatched_at: d.4,
-                    completed_at: d.5,
-                    summary: truncate_str(&d.6, 100),
-                });
-            }
-        }
-    }
-
     // 4. Build 3D flows
     let mut flows: Vec<AgentFlow> = Vec::new();
     for agent in &agents {
@@ -1510,6 +1814,7 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
         events,
         stats,
         collected_at: now,
+        collect_ms: Some(t0.elapsed().as_secs_f64() * 1000.0),
     }
 }
 

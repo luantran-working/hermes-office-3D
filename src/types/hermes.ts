@@ -169,6 +169,8 @@ export interface LabSnapshot {
   events: LiveLogEvent[];
   stats: SystemStats;
   collected_at: number;
+  /** Wall time inside Rust `collect_snapshot()` (ms). Absent in demo/legacy payloads. */
+  collect_ms?: number | null;
 }
 
 export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'cron' | 'kanban' | 'focus';

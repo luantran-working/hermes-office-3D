@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { TokenCounter } from './TokenCounter';
 import type { HostMetrics } from '../../types/hermes';
 import type { Translations } from '../../utils/i18n';
 import { formatCompactTokens } from '../../utils/labLayout';
@@ -49,7 +50,7 @@ export const BottomBar = memo(function BottomBar({
         </span>
         <span className="stat-item">
           {tr.statTotalTokens}:{' '}
-          <strong className="mono">{liveTokens.toLocaleString('en-US')}</strong>
+          <strong className="mono"><TokenCounter value={liveTokens} /></strong>
           {inFlightTokens > 0 && (
             <span className="mono" style={{ color: '#10b981', marginLeft: '5px' }}>
               (+{formatCompactTokens(inFlightTokens)} live)

@@ -1,7 +1,21 @@
 import { memo, MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html, RoundedBox } from '@react-three/drei';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { BubbleSprite } from './BubbleSprite';
+import { sharedBox, sharedMaterial } from './sharedThree';
+import {
+  badgeGeo,
+  eyeGeoFlat,
+  eyeGeoTall,
+  getCharMaterial,
+  getPaletteGeos,
+  getShinGeo,
+  haloGeo,
+  thighGeo,
+  tipGeo,
+  upperArmGeo,
+} from './charStatic';
 import { AgentNode } from '../../types/hermes';
 import { getTranslations, Language } from '../../utils/i18n';
 import {
@@ -29,6 +43,10 @@ const COFFEE_FACING_ROT = -0.52;
 
 const RESTROOM_SPOT = new THREE.Vector3(-8.22, 0, -5.05);
 const RESTROOM_FACING_ROT = Math.PI / 2; // Face -X toward vanity sink & mirror
+
+// Reusable curve targets — no per-frame allocation (t_24ffbd06)
+const _curvePos = new THREE.Vector3();
+const _curveTan = new THREE.Vector3();
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -142,6 +160,14 @@ export const AgentCharacter = memo(function AgentCharacter({
   const tr = getTranslations(lang);
   const palette = getChannelPalette(agent.channel);
   const statusMeta = getStatusMeta(agent.status, lang);
+  // Merged sub-assemblies share one vertex-color material + cached geometries
+  // per suit|trim palette — no per-agent material/geometry allocation.
+  const trimColor = agent.project_color || palette.trim;
+  const palGeos = useMemo(
+    () => getPaletteGeos(palette.suit, trimColor),
+    [palette.suit, trimColor]
+  );
+  const charMat = getCharMaterial();
   const seed =
     agent.id.charCodeAt(0) +
     agent.id.charCodeAt(Math.max(0, agent.id.length - 1)) * 7;
@@ -216,6 +242,30 @@ export const AgentCharacter = memo(function AgentCharacter({
 
   useFrame(({ clock }, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
+    const isIdle = agent.status === 'idle';
+    // Early-return for seated idle agents: snap to seat, skip sway/typing math
+    if (
+      isIdle &&
+      !selected &&
+      arrivalProgress.current >= 1 &&
+      coffeeProgress.current < 0.02 &&
+      restroomProgress.current < 0.02
+    ) {
+      if (rootRef.current) {
+        rootRef.current.position.copy(seatWorld);
+        rootRef.current.rotation.y = currentRotY.current;
+      }
+      if (livePositionsRef) {
+        let vec = livePositionsRef.current.get(agent.id);
+        if (!vec) {
+          vec = new THREE.Vector3();
+          livePositionsRef.current.set(agent.id, vec);
+        }
+        vec.copy(seatWorld);
+      }
+      currentPos.current.copy(seatWorld);
+      return;
+    }
     const elapsed = clock.getElapsedTime();
     const t = elapsed + seed * 0.37;
     const isThinking = agent.status === 'thinking';
@@ -231,9 +281,10 @@ export const AgentCharacter = memo(function AgentCharacter({
     if (arrivalProgress.current < 1) {
       arrivalProgress.current = Math.min(1, arrivalProgress.current + delta * 0.22);
       const u = smoothstep(0, 1, arrivalProgress.current);
-      desiredPos = arrivalCurve.getPointAt(u);
-      const tan = arrivalCurve.getTangentAt(u);
-      desiredRot = Math.atan2(-tan.x, -tan.z);
+      arrivalCurve.getPointAt(u, _curvePos);
+      arrivalCurve.getTangentAt(u, _curveTan);
+      desiredPos = _curvePos;
+      desiredRot = Math.atan2(-_curveTan.x, -_curveTan.z);
       walkingAlongPath = arrivalProgress.current < 0.96;
     } else {
       let wantCoffee = false;
@@ -282,11 +333,12 @@ export const AgentCharacter = memo(function AgentCharacter({
 
       if (restroomProgress.current > 0.005) {
         const u = smoothstep(0, 1, restroomProgress.current);
-        desiredPos = restroomCurve.getPointAt(u);
+        restroomCurve.getPointAt(u, _curvePos);
+        desiredPos = _curvePos;
         if (restroomProgress.current > 0.02 && restroomProgress.current < 0.98) {
-          const tan = restroomCurve.getTangentAt(u);
+          restroomCurve.getTangentAt(u, _curveTan);
           const dirSign = targetWc > restroomProgress.current ? 1 : -1;
-          desiredRot = Math.atan2(-tan.x * dirSign, -tan.z * dirSign);
+          desiredRot = Math.atan2(-_curveTan.x * dirSign, -_curveTan.z * dirSign);
           walkingAlongPath = true;
         } else if (restroomProgress.current >= 0.98) {
           atRestroom = true;
@@ -294,11 +346,12 @@ export const AgentCharacter = memo(function AgentCharacter({
         }
       } else if (coffeeProgress.current > 0.005) {
         const u = smoothstep(0, 1, coffeeProgress.current);
-        desiredPos = coffeeCurve.getPointAt(u);
+        coffeeCurve.getPointAt(u, _curvePos);
+        desiredPos = _curvePos;
         if (coffeeProgress.current > 0.02 && coffeeProgress.current < 0.98) {
-          const tan = coffeeCurve.getTangentAt(u);
+          coffeeCurve.getTangentAt(u, _curveTan);
           const dirSign = targetCoffee > coffeeProgress.current ? 1 : -1;
-          desiredRot = Math.atan2(-tan.x * dirSign, -tan.z * dirSign);
+          desiredRot = Math.atan2(-_curveTan.x * dirSign, -_curveTan.z * dirSign);
           walkingAlongPath = true;
         } else if (coffeeProgress.current >= 0.98) {
           atCoffeeBar = true;
@@ -502,126 +555,70 @@ export const AgentCharacter = memo(function AgentCharacter({
     >
       {/* Left & Right Legs */}
       <group ref={leftLegRef} position={[-0.12, 0.44, -0.14]}>
-        <RoundedBox args={[0.12, 0.12, 0.3]} radius={0.04} position={[0, 0, 0.04]} castShadow>
-          <meshStandardMaterial color="#0f172a" roughness={0.75} />
-        </RoundedBox>
+        <mesh geometry={thighGeo()} material={charMat} position={[0, 0, 0.04]} castShadow />
         <group ref={leftShinRef} position={[0, -0.2, -0.14]}>
-          <RoundedBox args={[0.1, 0.36, 0.1]} radius={0.03} castShadow>
-            <meshStandardMaterial color="#1e293b" roughness={0.75} />
-          </RoundedBox>
-          <RoundedBox args={[0.11, 0.07, 0.18]} radius={0.025} position={[0, -0.2, -0.03]} castShadow>
-            <meshStandardMaterial color="#334155" roughness={0.5} />
-          </RoundedBox>
+          <mesh geometry={getShinGeo()} material={charMat} castShadow />
         </group>
       </group>
 
       <group ref={rightLegRef} position={[0.12, 0.44, -0.14]}>
-        <RoundedBox args={[0.12, 0.12, 0.3]} radius={0.04} position={[0, 0, 0.04]} castShadow>
-          <meshStandardMaterial color="#0f172a" roughness={0.75} />
-        </RoundedBox>
+        <mesh geometry={thighGeo()} material={charMat} position={[0, 0, 0.04]} castShadow />
         <group ref={rightShinRef} position={[0, -0.2, -0.14]}>
-          <RoundedBox args={[0.1, 0.36, 0.1]} radius={0.03} castShadow>
-            <meshStandardMaterial color="#1e293b" roughness={0.75} />
-          </RoundedBox>
-          <RoundedBox args={[0.11, 0.07, 0.18]} radius={0.025} position={[0, -0.2, -0.03]} castShadow>
-            <meshStandardMaterial color="#334155" roughness={0.5} />
-          </RoundedBox>
+          <mesh geometry={getShinGeo()} material={charMat} castShadow />
         </group>
       </group>
 
       {/* Articulated Torso + Two-Segment Arms + Head */}
       <group ref={torsoRef} position={[0, 0.72, 0]}>
-        <RoundedBox args={[0.42, 0.48, 0.25]} radius={0.07} castShadow>
-          <meshStandardMaterial color={palette.suit} roughness={0.55} metalness={0.15} />
-        </RoundedBox>
+        <mesh geometry={palGeos.torso} material={charMat} castShadow />
 
-        <RoundedBox args={[0.3, 0.08, 0.26]} radius={0.03} position={[0, 0.22, 0]}>
-          <meshStandardMaterial
-            color={agent.project_color || palette.trim}
-            roughness={0.4}
-          />
-        </RoundedBox>
-
-        <mesh position={[-0.1, 0.08, -0.13]}>
-          <boxGeometry args={[0.09, 0.04, 0.015]} />
-          <meshStandardMaterial
-            color={statusMeta.color}
-            emissive={statusMeta.color}
-            emissiveIntensity={isActive ? 1.5 : 0.4}
-          />
-        </mesh>
+        <mesh position={[-0.1, 0.08, -0.13]} geometry={badgeGeo()}
+          material={sharedMaterial({
+            color: statusMeta.color,
+            emissive: statusMeta.color,
+            emissiveIntensity: isActive ? 1.5 : 0.4,
+          })} />
 
         {/* Left Arm */}
         <group ref={leftUpperRef} position={[-0.25, 0.16, -0.02]}>
-          <RoundedBox args={[0.1, 0.24, 0.1]} radius={0.04} position={[0, -0.11, 0]} castShadow>
-            <meshStandardMaterial color={palette.suit} roughness={0.55} />
-          </RoundedBox>
+          <mesh geometry={upperArmGeo()} material={charMat} position={[0, -0.11, 0]} castShadow />
           <group ref={leftForearmRef} position={[0, -0.22, 0]}>
-            <RoundedBox args={[0.085, 0.32, 0.085]} radius={0.035} position={[0, -0.15, 0]} castShadow>
-              <meshStandardMaterial color={palette.trim} roughness={0.45} />
-            </RoundedBox>
-            <mesh position={[0, -0.32, 0]} castShadow>
-              <sphereGeometry args={[0.052, 12, 12]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
-            </mesh>
+            <mesh geometry={palGeos.forearm} material={charMat} castShadow />
           </group>
         </group>
 
         {/* Right Arm */}
         <group ref={rightUpperRef} position={[0.25, 0.16, -0.02]}>
-          <RoundedBox args={[0.1, 0.24, 0.1]} radius={0.04} position={[0, -0.11, 0]} castShadow>
-            <meshStandardMaterial color={palette.suit} roughness={0.55} />
-          </RoundedBox>
+          <mesh geometry={upperArmGeo()} material={charMat} position={[0, -0.11, 0]} castShadow />
           <group ref={rightForearmRef} position={[0, -0.22, 0]}>
-            <RoundedBox args={[0.085, 0.32, 0.085]} radius={0.035} position={[0, -0.15, 0]} castShadow>
-              <meshStandardMaterial color={palette.trim} roughness={0.45} />
-            </RoundedBox>
-            <mesh position={[0, -0.32, 0]} castShadow>
-              <sphereGeometry args={[0.052, 12, 12]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.45} />
-            </mesh>
+            <mesh geometry={palGeos.forearm} material={charMat} castShadow />
           </group>
         </group>
 
         {/* Head & Expressive Visor */}
         <group ref={headRef} position={[0, 0.42, -0.02]}>
-          <RoundedBox args={[0.32, 0.3, 0.3]} radius={0.09} castShadow>
-            <meshStandardMaterial color="#e2e8f0" roughness={0.35} metalness={0.2} />
-          </RoundedBox>
-
-          <RoundedBox args={[0.25, 0.14, 0.04]} radius={0.03} position={[0, 0.01, -0.145]}>
-            <meshStandardMaterial color="#020617" roughness={0.15} metalness={0.8} />
-          </RoundedBox>
+          <mesh geometry={palGeos.head} material={charMat} castShadow />
 
           {[-0.06, 0.06].map((ex, ei) => (
-            <mesh key={ei} position={[ex, 0.015, -0.168]}>
-              <boxGeometry args={[0.045, isThinking ? 0.024 : 0.042, 0.01]} />
-              <meshStandardMaterial
-                color={statusMeta.color}
-                emissive={statusMeta.color}
-                emissiveIntensity={isActive ? 1.8 : 0.6}
-              />
-            </mesh>
-          ))}
-
-          {[-0.17, 0.17].map((hx, hi) => (
-            <mesh key={hi} position={[hx, 0.0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.065, 0.065, 0.04, 14]} />
-              <meshStandardMaterial color={palette.trim} metalness={0.5} roughness={0.35} />
-            </mesh>
+            <mesh key={ei} position={[ex, 0.015, -0.168]}
+              geometry={isThinking ? eyeGeoFlat() : eyeGeoTall()}
+              material={sharedMaterial({
+                color: statusMeta.color,
+                emissive: statusMeta.color,
+                emissiveIntensity: isActive ? 1.8 : 0.6,
+              })} />
           ))}
 
           {/* Holo-AR Visor Shield when Thinking */}
           {isThinking && (
-            <RoundedBox args={[0.29, 0.1, 0.04]} radius={0.02} position={[0, 0.02, -0.175]}>
-              <meshStandardMaterial
-                color="#38bdf8"
-                emissive="#0ea5e9"
-                emissiveIntensity={1.2}
-                transparent
-                opacity={0.48}
-              />
-            </RoundedBox>
+            <mesh geometry={sharedBox(0.29, 0.1, 0.04)} position={[0, 0.02, -0.175]}
+              material={sharedMaterial({
+                color: '#38bdf8',
+                emissive: '#0ea5e9',
+                emissiveIntensity: 1.2,
+                transparent: true,
+                opacity: 0.48,
+              })} />
           )}
 
           {/* Error Hardhat / Warning Strobe Beacon atop Head */}
@@ -636,24 +633,12 @@ export const AgentCharacter = memo(function AgentCharacter({
             </mesh>
           )}
 
-          {/* Headset Mic Boom for Engineer/Coder Roles */}
-          <mesh position={[-0.145, -0.06, -0.09]} rotation={[0.45, 0.2, 0]}>
-            <cylinderGeometry args={[0.006, 0.006, 0.15, 6]} />
-            <meshStandardMaterial color="#334155" metalness={0.8} />
-          </mesh>
-
-          <mesh position={[0.1, 0.2, 0.04]}>
-            <cylinderGeometry args={[0.012, 0.015, 0.12, 8]} />
-            <meshStandardMaterial color="#64748b" metalness={0.8} />
-          </mesh>
-          <mesh position={[0.1, 0.27, 0.04]}>
-            <sphereGeometry args={[0.028, 12, 12]} />
-            <meshStandardMaterial
-              color={statusMeta.color}
-              emissive={statusMeta.color}
-              emissiveIntensity={isActive ? 1.8 : 0.3}
-            />
-          </mesh>
+          <mesh position={[0.1, 0.27, 0.04]} geometry={tipGeo()}
+            material={sharedMaterial({
+              color: statusMeta.color,
+              emissive: statusMeta.color,
+              emissiveIntensity: isActive ? 1.8 : 0.3,
+            })} />
         </group>
       </group>
 
@@ -666,21 +651,38 @@ export const AgentCharacter = memo(function AgentCharacter({
               <mesh
                 key={idx}
                 position={[Math.cos(angle) * 0.28, 0, Math.sin(angle) * 0.28]}
-              >
-                <sphereGeometry args={[0.036, 12, 12]} />
-                <meshStandardMaterial
-                  color={statusMeta.color}
-                  emissive={statusMeta.color}
-                  emissiveIntensity={1.9}
-                />
-              </mesh>
+                geometry={haloGeo()}
+                material={sharedMaterial({
+                  color: statusMeta.color,
+                  emissive: statusMeta.color,
+                  emissiveIntensity: 1.9,
+                })}
+              />
             );
           })}
         </group>
       )}
 
-      {/* Floating 3D Speech / Activity Bubble */}
-      {(showBubble || selected || isActive || breakActivity !== 'none') && (
+      {/* Activity bubble: always-mounted canvas sprite toggled via `visible`
+          (no unmount/remount on status change — only the texture swaps);
+          the DOM <Html> overlay exists only for the single selected agent */}
+      <BubbleSprite
+        title={agent.name}
+        sub={
+          breakActivity === 'restroom'
+            ? lang === 'vi'
+              ? 'Rửa tay & thư giãn...'
+              : 'Quick washroom break...'
+            : breakActivity === 'coffee'
+              ? lang === 'vi'
+                ? 'Nạp cà phê năng lượng...'
+                : 'Grabbing fresh espresso...'
+              : agent.current_thought || bubbleStatusText
+        }
+        accent={breakActivity !== 'none' ? '#10b981' : statusMeta.color}
+        visible={!selected && (showBubble || isActive || breakActivity !== 'none')}
+      />
+      {selected && (
         <Html
           position={[0, 1.88, 0]}
           center

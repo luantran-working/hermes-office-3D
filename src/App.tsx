@@ -14,6 +14,7 @@ import { LabScene } from './components/three/LabScene';
 import { LabModals } from './components/hud/LabModals';
 import { ToastBubble } from './components/hud/ToastBubble';
 import { SceneHealthOverlay } from './components/hud/SceneHealthOverlay';
+import { PerfOverlay } from './components/hud/PerfOverlay';
 import { getTranslations } from './utils/i18n';
 import { describeBridgeBase, isTauriEnv } from './utils/snapshotSource';
 import { useLabSettings } from './hooks/useLabSettings';
@@ -87,6 +88,15 @@ export function App() {
   } = useSnapshotFeed({ desktopRuntime, maxDesks: settings.maxDesks, onError: showToast });
 
   const commandsAvailable = dataMode === 'tauri' || dataMode === 'bridge';
+  // Perf overlay (t_34dd1855): Settings toggle or `?perf=1`; dev only, never default on.
+  const perfEnabled = useMemo(() => {
+    if (settings.showPerfOverlay) return true;
+    try {
+      return new URLSearchParams(window.location.search).has('perf');
+    } catch {
+      return false;
+    }
+  }, [settings.showPerfOverlay]);
   const { compactViewport } = useViewport();
   const effectiveTheme = useThemeClock(settings);
   const { pendingUpdate, dismissUpdate } = useUpdatePrompt(desktopRuntime);
@@ -111,18 +121,32 @@ export function App() {
     [snapshot.agents, terminalFocusAgentId]
   );
 
-  const activeCount = snapshot.agents.filter(
-    (a) => a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
-  ).length;
+  const activeCount = useMemo(
+    () =>
+      snapshot.agents.filter(
+        (a) => a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
+      ).length,
+    [snapshot.agents]
+  );
 
-  const errorAgentCount = snapshot.agents.filter((a) => a.has_error).length;
-  const systemTotalTokens =
-    snapshot.stats.total_input_tokens +
-    snapshot.stats.total_output_tokens +
-    snapshot.stats.in_flight_tokens;
-
-  const { displayValue: liveTokens, tokensPerSec, isFlowing } =
-    useLiveTokenCounter(systemTotalTokens);
+  const errorAgentCount = useMemo(
+    () => snapshot.agents.filter((a) => a.has_error).length,
+    [snapshot.agents]
+  );
+  const systemTotalTokens = useMemo(
+    () =>
+      snapshot.stats.total_input_tokens +
+      snapshot.stats.total_output_tokens +
+      snapshot.stats.in_flight_tokens,
+    [snapshot.stats]
+  );
+  // Raw total goes to leaf <TokenCounter/>s (TopBar/BottomBar animate locally);
+  // the hook here only derives tokensPerSec/isFlowing at snapshot cadence.
+  const { tokensPerSec, isFlowing } = useLiveTokenCounter(systemTotalTokens, { animate: false });
+  const hasActiveFlow = useMemo(
+    () => isFlowing || snapshot.flows.some((f) => f.active),
+    [isFlowing, snapshot.flows]
+  );
 
   // ---- Audio, voice, notifications -------------------------------------
   const { typingVol, dataFlowVol, alertVol, voiceVol } = useLabAudio({
@@ -130,7 +154,7 @@ export function App() {
     effectiveTheme,
     activeCount,
     isFlowing,
-    hasActiveFlow: isFlowing || snapshot.flows.some((f) => f.active),
+    hasActiveFlow: hasActiveFlow,
   });
 
   const { availableVoices, sayVoice } = useVoiceAnnouncer(settings, setSettings, voiceVol);
@@ -340,6 +364,7 @@ export function App() {
           />
         </ErrorBoundary>
         <SceneHealthOverlay tr={tr} sceneReady={sceneReady} />
+        {perfEnabled && <PerfOverlay snapshot={snapshot} />}
       </div>
       <div className="hud-layer">
         <TopBar
@@ -350,7 +375,7 @@ export function App() {
           gatewayRunning={snapshot.gateway.running}
           modeLabel={modeLabel}
           modeTitle={modeTitle}
-          liveTokens={liveTokens}
+          liveTokens={systemTotalTokens}
           tokensPerSec={tokensPerSec}
           isFlowing={isFlowing}
           activeCount={activeCount}
@@ -412,7 +437,7 @@ export function App() {
           kanbanCount={snapshot.kanban_tasks.length}
           cronCount={snapshot.cron_jobs.length}
           totalToolCalls={snapshot.stats.total_tool_calls}
-          liveTokens={liveTokens}
+          liveTokens={systemTotalTokens}
           inFlightTokens={snapshot.stats.in_flight_tokens}
           hostMetrics={snapshot.host_metrics}
         />

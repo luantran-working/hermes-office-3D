@@ -68,19 +68,19 @@ function PineTree({
   const leafColor2 = isDark ? '#14533e' : '#3a9458';
   return (
     <group position={position} scale={scale}>
-      <mesh position={[0, 0.55, 0]} castShadow>
+      <mesh position={[0, 0.55, 0]}>
         <cylinderGeometry args={[0.14, 0.22, 1.1, 8]} />
         <meshStandardMaterial color={isDark ? '#3b2618' : '#6b4423'} roughness={0.9} />
       </mesh>
-      <mesh position={[0, 1.45, 0]} castShadow>
+      <mesh position={[0, 1.45, 0]}>
         <coneGeometry args={[0.95, 1.4, 8]} />
         <meshStandardMaterial color={leafColor1} roughness={0.8} />
       </mesh>
-      <mesh position={[0, 2.25, 0]} castShadow>
+      <mesh position={[0, 2.25, 0]}>
         <coneGeometry args={[0.75, 1.25, 8]} />
         <meshStandardMaterial color={leafColor2} roughness={0.8} />
       </mesh>
-      <mesh position={[0, 2.95, 0]} castShadow>
+      <mesh position={[0, 2.95, 0]}>
         <coneGeometry args={[0.5, 1.0, 8]} />
         <meshStandardMaterial color={leafColor1} roughness={0.8} />
       </mesh>
@@ -118,19 +118,19 @@ function RoundTree({
 
   return (
     <group position={position} scale={scale}>
-      <mesh position={[0, 0.75, 0]} castShadow>
+      <mesh position={[0, 0.75, 0]}>
         <cylinderGeometry args={[0.13, 0.2, 1.5, 8]} />
         <meshStandardMaterial color={isDark ? '#3f2a1d' : '#785032'} roughness={0.9} />
       </mesh>
-      <mesh position={[0, 1.9, 0]} castShadow>
+      <mesh position={[0, 1.9, 0]}>
         <dodecahedronGeometry args={[0.85, 1]} />
         <meshStandardMaterial color={c1} roughness={0.75} />
       </mesh>
-      <mesh position={[-0.45, 1.65, 0.25]} castShadow>
+      <mesh position={[-0.45, 1.65, 0.25]}>
         <dodecahedronGeometry args={[0.55, 1]} />
         <meshStandardMaterial color={c2} roughness={0.75} />
       </mesh>
-      <mesh position={[0.45, 1.72, -0.2]} castShadow>
+      <mesh position={[0.45, 1.72, -0.2]}>
         <dodecahedronGeometry args={[0.58, 1]} />
         <meshStandardMaterial color={c1} roughness={0.75} />
       </mesh>
@@ -277,7 +277,8 @@ function DriftingCloud({
 }
 
 function NightFireflies() {
-  const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
   const motes = useMemo(
     () =>
       Array.from({ length: 24 }, (_, i) => ({
@@ -290,30 +291,30 @@ function NightFireflies() {
   );
 
   useFrame(({ clock }) => {
-    if (!groupRef.current) return;
+    const mesh = meshRef.current;
+    if (!mesh) return;
     const t = clock.getElapsedTime();
-    groupRef.current.children.forEach((child, i) => {
-      const m = motes[i];
-      if (!m) return;
-      child.position.x = m.baseX + Math.sin(t * 0.8 + m.phase) * 0.6;
-      child.position.y = m.baseY + Math.sin(t * 1.4 + m.phase) * 0.35;
-      child.position.z = m.baseZ + Math.cos(t * 0.7 + m.phase) * 0.6;
+    motes.forEach((m, i) => {
+      dummy.position.set(
+        m.baseX + Math.sin(t * 0.8 + m.phase) * 0.6,
+        m.baseY + Math.sin(t * 1.4 + m.phase) * 0.35,
+        m.baseZ + Math.cos(t * 0.7 + m.phase) * 0.6
+      );
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
     });
+    mesh.instanceMatrix.needsUpdate = true;
   });
 
   return (
-    <group ref={groupRef}>
-      {motes.map((m, idx) => (
-        <mesh key={idx} position={[m.baseX, m.baseY, m.baseZ]}>
-          <sphereGeometry args={[0.055, 8, 8]} />
-          <meshStandardMaterial
-            color="#fde047"
-            emissive="#facc15"
-            emissiveIntensity={2.2}
-          />
-        </mesh>
-      ))}
-    </group>
+    <instancedMesh ref={meshRef} args={[undefined, undefined, motes.length]} frustumCulled={false}>
+      <sphereGeometry args={[0.055, 8, 8]} />
+      <meshStandardMaterial
+        color="#fde047"
+        emissive="#facc15"
+        emissiveIntensity={2.2}
+      />
+    </instancedMesh>
   );
 }
 

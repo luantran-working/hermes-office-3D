@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { TokenCounter } from './TokenCounter';
 import {
   AlertTriangle,
   CalendarClock,
@@ -141,7 +142,7 @@ export const TopBar = memo(function TopBar({
             <span className="status-dot pulse" style={{ background: '#38bdf8' }} />
           )}
           <Cpu size={11} />
-          <span>{liveTokens.toLocaleString('en-US')}</span>
+          <TokenCounter value={liveTokens} />
           {tokensPerSec > 0 && (
             <span className="token-rate" style={{ color: '#10b981', fontSize: '10px' }}>
               +{tokensPerSec}/s

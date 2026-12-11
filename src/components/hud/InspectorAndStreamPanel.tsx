@@ -47,7 +47,7 @@ import {
   formatRelativeTime,
   getStatusMeta,
 } from '../../utils/labLayout';
-import { useLiveTokenCounter } from '../../hooks/useLiveTokenCounter';
+import { TokenCounter } from './TokenCounter';
 import { ChatLaunchRequest, SessionChatPanel } from './SessionChatPanel';
 
 function estimateUsdPerMillion(model: string): number {
@@ -139,28 +139,36 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
   const tr = getTranslations(lang);
   const activeTab = !selectedAgent && tab === 'inspector' ? 'telemetry' : tab;
 
-  const filteredEvents = events.filter((ev) => {
-    if (!logQuery.trim()) return true;
-    const q = logQuery.toLowerCase();
-    return (
-      ev.summary.toLowerCase().includes(q) ||
-      ev.kind.toLowerCase().includes(q) ||
-      (ev.session_id ?? '').toLowerCase().includes(q)
-    );
-  });
+  const filteredEvents = useMemo(() => {
+    const q = logQuery.trim().toLowerCase();
+    if (!q) return events;
+    return events.filter((ev) => {
+      return (
+        ev.summary.toLowerCase().includes(q) ||
+        ev.kind.toLowerCase().includes(q) ||
+        (ev.session_id ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [events, logQuery]);
 
-  const filteredErrors = errors.filter((er) => {
-    if (!logQuery.trim()) return true;
-    const q = logQuery.toLowerCase();
-    return (
-      er.summary.toLowerCase().includes(q) ||
-      (er.session_id ?? '').toLowerCase().includes(q)
-    );
-  });
+  const filteredErrors = useMemo(() => {
+    const q = logQuery.trim().toLowerCase();
+    if (!q) return errors;
+    return errors.filter((er) => {
+      return (
+        er.summary.toLowerCase().includes(q) ||
+        (er.session_id ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [errors, logQuery]);
 
-  const totalTokens =
-    stats.total_input_tokens + stats.total_output_tokens + stats.in_flight_tokens;
-  const { displayValue: animatedTotalTokens } = useLiveTokenCounter(totalTokens);
+  const totalTokens = useMemo(
+    () => stats.total_input_tokens + stats.total_output_tokens + stats.in_flight_tokens,
+    [stats]
+  );
+  // The big total animates inside the leaf <TokenCounter/> (t_4afcbdb9), so
+  // this panel only re-renders on snapshot/prop changes — never on
+  // animation frames. tokensPerSec prop (snapshot cadence) drives the sparkline.
   const cacheRate =
     stats.total_input_tokens > 0
       ? Math.min(100, (stats.total_cache_read_tokens / stats.total_input_tokens) * 100)
@@ -174,8 +182,43 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
       return sum + (m.total_tokens / 1_000_000) * estimateUsdPerMillion(m.model) * cacheDiscount;
     }, 0);
   }, [stats.model_breakdown, totalTokens, cacheRate]);
-  const topAgents = agents.slice(0, 8);
-  const maxAgentTok = Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1);
+  const topAgents = useMemo(() => agents.slice(0, 8), [agents]);
+  const maxAgentTok = useMemo(
+    () => Math.max(...topAgents.map((a) => a.input_tokens + a.output_tokens), 1),
+    [topAgents]
+  );
+
+  /** Cap stream-tab lists so a long session can't mount thousands of rows (t_b616237a). */
+  const EVENT_RENDER_LIMIT = 200;
+  const [eventLimit, setEventLimit] = useState(EVENT_RENDER_LIMIT);
+  useEffect(() => {
+    setEventLimit(EVENT_RENDER_LIMIT);
+  }, [logQuery, logMode]);
+  const visibleEvents = useMemo(
+    () =>
+      filteredEvents.length > eventLimit
+        ? filteredEvents.slice(filteredEvents.length - eventLimit)
+        : filteredEvents,
+    [filteredEvents, eventLimit]
+  );
+  const visibleErrors = useMemo(
+    () =>
+      filteredErrors.length > eventLimit
+        ? filteredErrors.slice(filteredErrors.length - eventLimit)
+        : filteredErrors,
+    [filteredErrors, eventLimit]
+  );
+
+  const sparkPoints = useMemo(() => {
+    const maxVal = Math.max(10, ...rateHistory);
+    return rateHistory
+      .map((v, idx) => {
+        const x = (idx / Math.max(1, rateHistory.length - 1)) * 220;
+        const y = 30 - (v / maxVal) * 26;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [rateHistory]);
 
   const handleOpenDir = (path: string) => {
     invoke('open_directory', { path })
@@ -616,7 +659,10 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
                 className="mono"
                 style={{ fontSize: '22px', fontWeight: 800, color: '#0ea5e9', marginTop: '6px' }}
               >
-                {animatedTotalTokens.toLocaleString('en-US')}
+                <TokenCounter
+                  value={totalTokens}
+                  style={{ fontSize: '22px', fontWeight: 800, color: '#0ea5e9', marginTop: '6px' }}
+                />
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-soft)', marginTop: '4px' }}>
                 In: <strong className="mono">{formatCompactTokens(stats.total_input_tokens)}</strong> · Out:{' '}
@@ -643,28 +689,16 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
                   {tokensPerSec > 0 ? `+${tokensPerSec}/s` : '0/s'}
                 </span>
               </div>
-              {(() => {
-                const maxVal = Math.max(10, ...rateHistory);
-                const pts = rateHistory
-                  .map((v, idx) => {
-                    const x = (idx / Math.max(1, rateHistory.length - 1)) * 220;
-                    const y = 30 - (v / maxVal) * 26;
-                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                  })
-                  .join(' ');
-                return (
-                  <svg viewBox="0 0 220 32" style={{ width: '100%', height: '32px', display: 'block' }}>
-                    <polyline
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeWidth="1.8"
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                      points={pts}
-                    />
-                  </svg>
-                );
-              })()}
+              <svg viewBox="0 0 220 32" style={{ width: '100%', height: '32px', display: 'block' }}>
+                <polyline
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  points={sparkPoints}
+                />
+              </svg>
             </div>
 
             {hostMetrics && hostMetrics.mem_total_mb > 0 && (
@@ -1108,7 +1142,20 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
                   {tr.noMatchingErrors}
                 </div>
               ) : (
-                filteredErrors.map((er, idx) => (
+                <>
+                  {filteredErrors.length > visibleErrors.length && (
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0 8px' }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '3px 10px', fontSize: '10.5px' }}
+                        onClick={() => setEventLimit((prev) => prev + EVENT_RENDER_LIMIT)}
+                      >
+                        {tr.loadOlderMessages(filteredErrors.length - visibleErrors.length)}
+                      </button>
+                    </div>
+                  )}
+                  {visibleErrors.map((er, idx) => (
                   <div
                     key={idx}
                     className="event-row"
@@ -1128,13 +1175,28 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
                     )}
                   </div>
                 ))
+              }
+                </>
               )
             ) : filteredEvents.length === 0 ? (
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
                 {tr.noMatchingLogs}
               </div>
             ) : (
-              filteredEvents.map((ev, idx) => {
+              <>
+                {filteredEvents.length > visibleEvents.length && (
+                  <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0 8px' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '3px 10px', fontSize: '10.5px' }}
+                      onClick={() => setEventLimit((prev) => prev + EVENT_RENDER_LIMIT)}
+                    >
+                      {tr.loadOlderMessages(filteredEvents.length - visibleEvents.length)}
+                    </button>
+                  </div>
+                )}
+                {visibleEvents.map((ev, idx) => {
                 const badgeColor =
                   ev.kind === 'tool'
                     ? '#d97706'
@@ -1159,7 +1221,8 @@ export const InspectorAndStreamPanel = memo(function InspectorAndStreamPanel({
                     )}
                   </div>
                 );
-              })
+              })}
+              </>
             )}
           </div>
         )}

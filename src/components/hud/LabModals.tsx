@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction } from 'react';
+import { Dispatch, memo, SetStateAction } from 'react';
 import type { AgentNode, ProjectInfo } from '../../types/hermes';
 import type { LabSettings } from '../../utils/settingsStorage';
 import type { Translations } from '../../utils/i18n';
@@ -80,7 +80,7 @@ export interface LabModalsProps {
  * command palette, terminal focus). Extracted from App so the shell itself only
  * wires state and the HUD.
  */
-export function LabModals(props: LabModalsProps) {
+export const LabModals = memo(function LabModals(props: LabModalsProps) {
   const {
     tr,
     showToast,
@@ -226,4 +226,4 @@ export function LabModals(props: LabModalsProps) {
       )}
     </>
   );
-}
+});

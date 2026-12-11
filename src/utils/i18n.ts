@@ -27,6 +27,7 @@ export interface Translations {
   settingBubbles: string;
   settingPets: string;
   settingMinimap: string;
+  settingPerfOverlay: string;
   settingShowHud: string;
   settingHideIdle: string;
   settingMaxDesks: string;
@@ -170,6 +171,7 @@ export interface Translations {
   chatResuming: (name: string) => string;
   chatEmpty: string;
   chatThinking: string;
+  loadOlderMessages: (count: number) => string;
   tipClearSelection: string;
   openWorkingDir: string;
   recentErrorAlert: string;
@@ -260,6 +262,7 @@ const EN: Translations = {
   settingBubbles: 'All Agent Bubbles',
   settingPets: 'Office Pets (Cat & Dog)',
   settingMinimap: '2D Radar Minimap (M)',
+  settingPerfOverlay: 'Perf Overlay: FPS / draws / tick (P)',
   settingShowHud: 'Side HUD Panels (H)',
   settingHideIdle: 'Hide Idle Desks',
   settingMaxDesks: 'Max Workstations',
@@ -402,6 +405,7 @@ const EN: Translations = {
   chatResuming: (name) => `Session: ${name}`,
   chatEmpty: 'No messages in this session yet. Send a message or attach files to start.',
   chatThinking: 'Hermes is working...',
+  loadOlderMessages: (count) => `Load older (${count} more)`,
   tipClearSelection: 'Deselect agent (Esc)',
   openWorkingDir: 'Open working folder',
   recentErrorAlert: 'RECENT ERROR ALERT',
@@ -487,6 +491,7 @@ const VI: Translations = {
   settingBubbles: 'Bong bóng nhân viên',
   settingPets: 'Pet Mèo & Chó 3D',
   settingMinimap: 'Bản đồ Radar 2D (M)',
+  settingPerfOverlay: 'Lớp phủ hiệu năng: FPS / draw / tick (P)',
   settingShowHud: 'Hiện bảng 2 bên (H)',
   settingHideIdle: 'Ẩn bàn đang nghỉ',
   settingMaxDesks: 'Số bàn tối đa',
@@ -629,6 +634,7 @@ const VI: Translations = {
   chatResuming: (name) => `Phiên: ${name}`,
   chatEmpty: 'Chưa có tin nhắn nào. Nhập nội dung hoặc đính kèm file để tiếp tục phiên này.',
   chatThinking: 'Hermes đang xử lý...',
+  loadOlderMessages: (count) => `Tải thêm tin cũ (${count} tin)`,
   tipClearSelection: 'Bỏ chọn agent (Esc)',
   openWorkingDir: 'Mở thư mục làm việc',
   recentErrorAlert: 'CẢNH BÁO LỖI GẦN NHẤT',

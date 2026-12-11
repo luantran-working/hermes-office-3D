@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FileText,
@@ -64,6 +64,101 @@ function formatFileSize(bytes: number): string {
   return `${bytes}B`;
 }
 
+/** Cap rendered history so a 500+ message session stays smooth (t_b616237a). */
+const HISTORY_RENDER_LIMIT = 200;
+
+const HistoryBubble = memo(function HistoryBubble({
+  msg,
+  copiedLabel,
+}: {
+  msg: ChatMessageItem;
+  copiedLabel: string;
+}) {
+  return (
+    <div
+      className={`chat-bubble ${
+        msg.role === 'user' ? 'user' : msg.role === 'tool' ? 'tool' : 'assistant'
+      }`}
+    >
+      {msg.role === 'tool' ? (
+        <>
+          <div
+            className="mono"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '10px',
+              fontWeight: 700,
+              color: '#f59e0b',
+              marginBottom: '3px',
+            }}
+          >
+            <Wrench size={10} /> {msg.tool_name || 'tool'}
+          </div>
+          {msg.content}
+        </>
+      ) : (
+        <MarkdownMessage text={msg.content} copiedLabel={copiedLabel} />
+      )}
+    </div>
+  );
+});
+
+const LiveBubbleView = memo(function LiveBubbleView({
+  bubble,
+  copiedLabel,
+}: {
+  bubble: LiveBubble;
+  copiedLabel: string;
+}) {
+  const b = bubble;
+  return (
+    <div key={b.id} className={`chat-bubble ${b.role}`}>
+      {b.role === 'tool' ? (
+        <>
+          <div
+            className="mono"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '10px',
+              fontWeight: 700,
+              color: '#f59e0b',
+              marginBottom: '2px',
+            }}
+          >
+            <Wrench size={10} /> {b.toolName || 'tool'}
+          </div>
+          {b.text}
+        </>
+      ) : (
+        <>
+          {b.imagePreviews && b.imagePreviews.length > 0 && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+              {b.imagePreviews.map((url, ui) => (
+                <img
+                  key={ui}
+                  src={url}
+                  alt="attachment"
+                  style={{
+                    maxWidth: '140px',
+                    maxHeight: '100px',
+                    borderRadius: '8px',
+                    objectFit: 'cover',
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          <MarkdownMessage text={b.text} copiedLabel={copiedLabel} />
+        </>
+      )}
+    </div>
+  );
+});
+
 export function SessionChatPanel({
   selectedAgent,
   lang,
@@ -75,6 +170,13 @@ export function SessionChatPanel({
 }: SessionChatPanelProps) {
   const tr = getTranslations(lang);
   const [history, setHistory] = useState<ChatMessageItem[]>([]);
+  // Windowed history render (t_b616237a): only the newest N messages mount.
+  const [historyLimit, setHistoryLimit] = useState(HISTORY_RENDER_LIMIT);
+  const visibleHistory = useMemo(
+    () => (history.length > historyLimit ? history.slice(history.length - historyLimit) : history),
+    [history, historyLimit]
+  );
+  const hiddenCount = history.length - visibleHistory.length;
   const [liveBubbles, setLiveBubbles] = useState<LiveBubble[]>([]);
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState<StagedFile[]>([]);
@@ -84,6 +186,8 @@ export function SessionChatPanel({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const prevHistoryLen = useRef(0);
   const activeRunIdRef = useRef<string | null>(null);
   activeRunIdRef.current = activeRunId;
 
@@ -91,6 +195,7 @@ export function SessionChatPanel({
 
   useEffect(() => {
     setLiveBubbles([]);
+    setHistoryLimit(HISTORY_RENDER_LIMIT);
     if (!targetSessionId) {
       setHistory([]);
       return;
@@ -101,7 +206,18 @@ export function SessionChatPanel({
   }, [targetSessionId, dataMode]);
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Only auto-scroll when the user is already near the bottom — never yank
+    // them away from older messages, and skip smooth animation during token
+    // streaming (t_b616237a).
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (nearBottom) {
+      scrollEndRef.current?.scrollIntoView({
+        behavior: history.length !== prevHistoryLen.current ? 'smooth' : 'auto',
+      });
+    }
+    prevHistoryLen.current = history.length;
   }, [history.length, liveBubbles]);
 
   // Handle launching a brand new session from LaunchWorkModal
@@ -347,87 +463,31 @@ export function SessionChatPanel({
         </div>
       </div>
 
-      <div className="chat-messages">
+      <div className="chat-messages" ref={chatScrollRef}>
         {history.length === 0 && liveBubbles.length === 0 ? (
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '24px 12px' }}>
             {tr.chatEmpty}
           </div>
         ) : (
           <>
-            {history.map((msg) => (
-              <div
-                key={msg.id}
-                className={`chat-bubble ${
-                  msg.role === 'user' ? 'user' : msg.role === 'tool' ? 'tool' : 'assistant'
-                }`}
-              >
-                {msg.role === 'tool' ? (
-                  <>
-                    <div
-                      className="mono"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        color: '#f59e0b',
-                        marginBottom: '3px',
-                      }}
-                    >
-                      <Wrench size={10} /> {msg.tool_name || 'tool'}
-                    </div>
-                    {msg.content}
-                  </>
-                ) : (
-                  <MarkdownMessage text={msg.content} copiedLabel={tr.copiedLabel} />
-                )}
+            {hiddenCount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0 8px' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '3px 10px', fontSize: '10.5px' }}
+                  onClick={() => setHistoryLimit((prev) => prev + HISTORY_RENDER_LIMIT)}
+                >
+                  {tr.loadOlderMessages(hiddenCount)}
+                </button>
               </div>
+            )}
+            {visibleHistory.map((msg) => (
+              <HistoryBubble key={msg.id} msg={msg} copiedLabel={tr.copiedLabel} />
             ))}
 
             {liveBubbles.map((b) => (
-              <div key={b.id} className={`chat-bubble ${b.role}`}>
-                {b.role === 'tool' ? (
-                  <>
-                    <div
-                      className="mono"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        color: '#f59e0b',
-                        marginBottom: '2px',
-                      }}
-                    >
-                      <Wrench size={10} /> {b.toolName || 'tool'}
-                    </div>
-                    {b.text}
-                  </>
-                ) : (
-                  <>
-                    {b.imagePreviews && b.imagePreviews.length > 0 && (
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                        {b.imagePreviews.map((url, ui) => (
-                          <img
-                            key={ui}
-                            src={url}
-                            alt="attachment"
-                            style={{
-                              maxWidth: '140px',
-                              maxHeight: '100px',
-                              borderRadius: '8px',
-                              objectFit: 'cover',
-                            }}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    <MarkdownMessage text={b.text} copiedLabel={tr.copiedLabel} />
-                  </>
-                )}
-              </div>
+              <LiveBubbleView key={b.id} bubble={b} copiedLabel={tr.copiedLabel} />
             ))}
           </>
         )}

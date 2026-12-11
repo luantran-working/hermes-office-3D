@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 interface MarkdownMessageProps {
@@ -72,8 +72,13 @@ function CodeBlock({
   );
 }
 
-export function MarkdownMessage({ text, copiedLabel = 'Copied' }: MarkdownMessageProps) {
-  const segments = text.split(/(```[\s\S]*?```)/g);
+/**
+ * Memoized Markdown renderer (t_b616237a). Stream appends only change the
+ * last bubble's `text`, so with memo + useMemo every settled bubble parses
+ * exactly once instead of on each streamed token.
+ */
+export const MarkdownMessage = memo(function MarkdownMessage({ text, copiedLabel = 'Copied' }: MarkdownMessageProps) {
+  const segments = useMemo(() => text.split(/(```[\s\S]*?```)/g), [text]);
 
   return (
     <div className="md-root">
@@ -117,4 +122,4 @@ export function MarkdownMessage({ text, copiedLabel = 'Copied' }: MarkdownMessag
       })}
     </div>
   );
-}
+});

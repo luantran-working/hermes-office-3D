@@ -19,6 +19,7 @@ export interface LabSettings {
   showPets: boolean;
   showMinimap: boolean;
   followCam: boolean;
+  showPerfOverlay: boolean;
   autoFocusAgent: AutoFocusAgentSetting;
   graphicsQuality: GraphicsQualitySetting;
   desktopNotifications: boolean;
@@ -58,6 +59,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   showDrone: true,
   showPets: true,
   showMinimap: true,
+  showPerfOverlay: false,
   followCam: true,
   autoFocusAgent: 'tasks',
   graphicsQuality: 'auto',
@@ -122,6 +124,10 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.showMinimap === 'boolean'
           ? parsed.showMinimap
           : DEFAULT_LAB_SETTINGS.showMinimap,
+      showPerfOverlay:
+        typeof parsed.showPerfOverlay === 'boolean'
+          ? parsed.showPerfOverlay
+          : DEFAULT_LAB_SETTINGS.showPerfOverlay,
       followCam:
         typeof parsed.followCam === 'boolean'
           ? parsed.followCam

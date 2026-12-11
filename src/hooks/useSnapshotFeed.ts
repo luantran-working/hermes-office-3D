@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LabSnapshot } from '../types/hermes';
+import { shareSnapshot } from '../utils/snapshotShare';
 import {
   bridgeCandidates,
   fetchBridgeSnapshot,
@@ -73,17 +74,23 @@ export function useSnapshotFeed({ desktopRuntime, maxDesks, onError }: SnapshotF
   const [desktopBridgeToken, setDesktopBridgeToken] = useState('');
   const [feedEpoch, setFeedEpoch] = useState(0);
 
+  // Structural sharing (t_4afcbdb9): reuse previous slice references when the
+  // payload is unchanged so downstream memo() boundaries actually hold.
+  const applySnapshot = useCallback((next: LabSnapshot) => {
+    setSnapshot((prev) => (prev === next ? prev : shareSnapshot(prev, next)));
+  }, []);
+
   // Desktop: native command + event stream from the Rust side.
   useEffect(() => {
     if (!desktopRuntime) return;
 
     let unlistenFn: (() => void) | undefined;
     invoke<LabSnapshot>('get_lab_snapshot', { maxDesks })
-      .then((snap) => setSnapshot(snap))
+      .then((snap) => applySnapshot(snap))
       .catch((err) => console.error('Failed to fetch initial lab snapshot:', err));
 
     listen<LabSnapshot>('lab-snapshot', (event) => {
-      setSnapshot(event.payload);
+      applySnapshot(event.payload);
     })
       .then((unlisten) => {
         unlistenFn = unlisten;
@@ -123,14 +130,14 @@ export function useSnapshotFeed({ desktopRuntime, maxDesks, onError }: SnapshotF
         setFeedStatus('live');
         try {
           const initial = await fetchBridgeSnapshot(base);
-          if (!disposed) setSnapshot(initial);
+          if (!disposed) applySnapshot(initial);
         } catch {
           // stream subscription retries
         }
         stop = subscribeBridge(
           base,
           (next) => {
-            if (!disposed) setSnapshot(next);
+            if (!disposed) applySnapshot(next);
           },
           (status) => {
             if (!disposed) setFeedStatus(status);
@@ -140,7 +147,7 @@ export function useSnapshotFeed({ desktopRuntime, maxDesks, onError }: SnapshotF
         setDataMode('demo');
         setFeedStatus('demo');
         stop = startDemoFeed((next) => {
-          if (!disposed) setSnapshot(next);
+          if (!disposed) applySnapshot(next);
         });
       }
     };
@@ -150,7 +157,7 @@ export function useSnapshotFeed({ desktopRuntime, maxDesks, onError }: SnapshotF
       disposed = true;
       if (stop) stop();
     };
-  }, [desktopRuntime, feedEpoch]);
+  }, [desktopRuntime, feedEpoch, applySnapshot]);
 
   // Desktop bridge token for authenticated bridge calls
   useEffect(() => {
@@ -170,18 +177,18 @@ export function useSnapshotFeed({ desktopRuntime, maxDesks, onError }: SnapshotF
   const refresh = useCallback(() => {
     if (desktopRuntime) {
       invoke<LabSnapshot>('get_lab_snapshot', { maxDesks })
-        .then((snap) => setSnapshot(snap))
+        .then((snap) => applySnapshot(snap))
         .catch(console.error);
       return;
     }
     if (dataMode === 'bridge') {
       fetchBridgeSnapshot(resolveBridgeBase())
-        .then((snap) => setSnapshot(snap))
+        .then((snap) => applySnapshot(snap))
         .catch((err) => onError?.(String(err)));
       return;
     }
-    setSnapshot((prev) => ({ ...prev }));
-  }, [desktopRuntime, dataMode, maxDesks, onError]);
+    setSnapshot((prev) => prev);
+  }, [desktopRuntime, dataMode, maxDesks, onError, applySnapshot]);
 
   return {
     snapshot,

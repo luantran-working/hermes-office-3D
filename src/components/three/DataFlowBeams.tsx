@@ -28,15 +28,21 @@ function FlowBeam({
   const pulse1Ref = useRef<THREE.Mesh>(null);
   const pulse2Ref = useRef<THREE.Mesh>(null);
 
+  // Memo on coordinates, not object identity: placements Map is rebuilt per tick
+  const startKey = `${start.x.toFixed(2)},${start.y.toFixed(2)},${start.z.toFixed(2)}`;
+  const endKey = `${end.x.toFixed(2)},${end.y.toFixed(2)},${end.z.toFixed(2)}`;
+
   const mid = useMemo(() => {
     const m = start.clone().add(end).multiplyScalar(0.5);
     m.y += 1.45;
     return m;
-  }, [start, end]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startKey, endKey]);
 
   const curve = useMemo(
     () => new THREE.QuadraticBezierCurve3(start, mid, end),
-    [start, mid, end]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [startKey, endKey, mid]
   );
 
   useFrame(({ clock }) => {
@@ -61,8 +67,6 @@ function FlowBeam({
         lineWidth={active ? 2.2 : 1.1}
         transparent
         opacity={active ? 0.72 : 0.25}
-        dashed={!active}
-        dashScale={6}
       />
       {active && (
         <>
@@ -104,6 +108,27 @@ export const DataFlowBeams = memo(function DataFlowBeams({
   );
   const kanbanVec = useMemo(() => new THREE.Vector3(-9.25, 1.95, -1.6), []);
 
+  // Endpoint cache: placements Map identity changes every tick — reuse vectors
+  // unless the desk actually moved, so FlowBeam curves don't rebuild.
+  const endpointCache = useRef(new Map<string, THREE.Vector3>());
+  const getEndpoint = (id: string): THREE.Vector3 | null => {
+    if (id === 'gateway-core') return coreVec;
+    const p = placements.get(id);
+    if (!p) return null;
+    const key = `${p.position[0].toFixed(2)},${p.position[2].toFixed(2)}`;
+    const cacheKey = `${id}|${key}`;
+    let v = endpointCache.current.get(cacheKey);
+    if (!v) {
+      v = new THREE.Vector3(p.position[0], 1.35, p.position[2]);
+      endpointCache.current.set(cacheKey, v);
+      if (endpointCache.current.size > 80) {
+        const first = endpointCache.current.keys().next().value;
+        if (first) endpointCache.current.delete(first);
+      }
+    }
+    return v;
+  };
+
   return (
     <group>
       {hasActiveCron && (
@@ -112,25 +137,10 @@ export const DataFlowBeams = memo(function DataFlowBeams({
       {hasActiveKanban && (
         <FlowBeam start={kanbanVec} end={coreVec} color="#818cf8" active speed={0.36} />
       )}
-      {flows.map((flow, idx) => {
-        const fromPos =
-          flow.from_id === 'gateway-core'
-            ? coreVec
-            : (() => {
-                const p = placements.get(flow.from_id);
-                return p
-                  ? new THREE.Vector3(p.position[0], 1.35, p.position[2])
-                  : null;
-              })();
-
-        const toPlacement = placements.get(flow.to_id);
-        if (!fromPos || !toPlacement) return null;
-
-        const toPos = new THREE.Vector3(
-          toPlacement.position[0],
-          1.35,
-          toPlacement.position[2]
-        );
+      {flows.map((flow) => {
+        const fromPos = getEndpoint(flow.from_id);
+        const toPos = getEndpoint(flow.to_id);
+        if (!fromPos || !toPos) return null;
 
         const color =
           flow.kind === 'delegation'
@@ -141,7 +151,7 @@ export const DataFlowBeams = memo(function DataFlowBeams({
 
         return (
           <FlowBeam
-            key={`${flow.from_id}-${flow.to_id}-${idx}`}
+            key={`${flow.from_id}->${flow.to_id}`}
             start={fromPos}
             end={toPos}
             color={color}

@@ -201,6 +201,9 @@ function PatrolDrone() {
   );
 }
 
+const OCCUPIED_HEX = '#f59e0b';
+const FREE_HEX = '#10b981';
+
 function TelemetryWallboard({
   stats,
   hostMetrics,
@@ -218,8 +221,8 @@ function TelemetryWallboard({
 }) {
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 960;
-    c.height = 460;
+    c.width = 512;
+    c.height = 256;
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
@@ -227,26 +230,18 @@ function TelemetryWallboard({
   }, []);
 
   const tickRef = useRef(0);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  if (!ctxRef.current) ctxRef.current = canvas.getContext('2d');
 
   useEffect(() => {
-    const ctx = canvas.getContext('2d');
+    // Data-driven redraw (single path) — no duplicate useFrame repaint
+    const ctx = ctxRef.current;
     if (ctx) {
+      tickRef.current += 1;
       drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, tickRef.current, theme, lang, hostMetrics);
       texture.needsUpdate = true;
     }
   }, [canvas, texture, stats, agents, theme, lang, hostMetrics]);
-
-  useFrame(({ clock }) => {
-    const step = Math.floor(clock.getElapsedTime() * 2);
-    if (step !== tickRef.current) {
-      tickRef.current = step;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        drawTelemetryBoard(ctx, canvas.width, canvas.height, stats, agents, step, theme, lang, hostMetrics);
-        texture.needsUpdate = true;
-      }
-    }
-  });
 
   useEffect(() => () => texture.dispose(), [texture]);
 
@@ -336,34 +331,26 @@ function CronDispatchStation({
 }) {
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 560;
-    c.height = 340;
+    c.width = 512;
+    c.height = 256;
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return { canvas: c, texture: t };
   }, []);
 
   const tickRef = useRef(0);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  if (!ctxRef.current) ctxRef.current = canvas.getContext('2d');
 
   useEffect(() => {
-    const ctx = canvas.getContext('2d');
+    // Single 1Hz path: data-driven redraw only, no duplicate per-frame repaint
+    const ctx = ctxRef.current;
     if (ctx) {
+      tickRef.current += 1;
       drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, tickRef.current, lang);
       texture.needsUpdate = true;
     }
   }, [canvas, texture, cronJobs, lang]);
-
-  useFrame(({ clock }) => {
-    const step = Math.floor(clock.getElapsedTime());
-    if (step !== tickRef.current) {
-      tickRef.current = step;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        drawCronStationBoard(ctx, canvas.width, canvas.height, cronJobs, step, lang);
-        texture.needsUpdate = true;
-      }
-    }
-  });
 
   useEffect(() => () => texture.dispose(), [texture]);
 
@@ -741,13 +728,17 @@ function RestroomPod({
 }) {
   const isDark = theme === 'dark';
   const indicatorMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const lastOccupiedRef = useRef<boolean | null>(null);
 
   useFrame(() => {
     if (!indicatorMatRef.current) return;
     const occupied = Boolean(restroomOccupiedRef?.current);
-    const targetHex = occupied ? '#f59e0b' : '#10b981';
-    indicatorMatRef.current.color.set(targetHex);
-    indicatorMatRef.current.emissive.set(targetHex);
+    // Compute once per state change — no per-frame hex parse
+    if (occupied === lastOccupiedRef.current) return;
+    lastOccupiedRef.current = occupied;
+    const target = occupied ? OCCUPIED_HEX : FREE_HEX;
+    indicatorMatRef.current.color.set(target);
+    indicatorMatRef.current.emissive.set(target);
     indicatorMatRef.current.emissiveIntensity = occupied ? 2.0 : 1.1;
   });
 

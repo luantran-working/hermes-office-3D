@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 
-export function useLiveTokenCounter(targetValue: number): {
+export function useLiveTokenCounter(targetValue: number, opts?: { animate?: boolean }): {
   displayValue: number;
   tokensPerSec: number;
   isFlowing: boolean;
 } {
+  const animate = opts?.animate ?? true;
   const [displayValue, setDisplayValue] = useState(targetValue);
   const [tokensPerSec, setTokensPerSec] = useState(0);
   const currentRef = useRef(targetValue);
@@ -40,8 +41,17 @@ export function useLiveTokenCounter(targetValue: number): {
       return;
     }
 
+    // Leaf <TokenCounter/> owns the animation (t_4afcbdb9): skip the rAF
+    // loop entirely so the parent never re-renders from token animation.
+    // Still sync the raw value so isFlowing stays correct.
+    if (!animate) {
+      setDisplayValue((prev) => (prev === targetValue ? prev : targetValue));
+      return;
+    }
+
     let rafId = 0;
-    const step = () => {
+    let lastCommit = 0;
+    const step = (now: number) => {
       const diff = targetRef.current - currentRef.current;
       if (Math.abs(diff) < 1) {
         currentRef.current = targetRef.current;
@@ -51,13 +61,17 @@ export function useLiveTokenCounter(targetValue: number): {
       // Smooth exponential ease toward target
       const delta = diff * 0.18;
       currentRef.current += Math.abs(delta) < 1 ? Math.sign(diff) : delta;
-      setDisplayValue(Math.round(currentRef.current));
+      // Throttle commits to ~10/s so parents re-render at most 10x/sec (t_4afcbdb9)
+      if (now - lastCommit >= 100) {
+        lastCommit = now;
+        setDisplayValue(Math.round(currentRef.current));
+      }
       rafId = requestAnimationFrame(step);
     };
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [targetValue]);
+  }, [targetValue, animate]);
 
   const isFlowing = tokensPerSec > 0 || Math.abs(targetValue - displayValue) > 0;
   return { displayValue, tokensPerSec, isFlowing };

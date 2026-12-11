@@ -1,4 +1,4 @@
-import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import { memo, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -53,6 +53,66 @@ interface LabSceneProps {
   quality?: 'high' | 'balanced' | 'lite';
 }
 
+function ShadowAutoUpdate({ activeCount }: { activeCount: number }) {
+  const { gl } = useThree();
+  const lastRef = useRef(0);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+  }, [gl]);
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    // Refresh shadows at ~5Hz when agents are active, ~1Hz when idle
+    const interval = activeCount > 0 ? 0.2 : 1.0;
+    if (t - lastRef.current >= interval) {
+      lastRef.current = t;
+      gl.shadowMap.needsUpdate = true;
+    }
+  });
+  return null;
+}
+
+/**
+ * Demand-loop driver (t_24ffbd06): with `frameloop="demand"` R3F only renders
+ * on `invalidate()` — a bare demand loop would freeze the scene when idle
+ * (orbit damping, pets, rain, camera transitions all stop because no one
+ * invalidates). This driver ticks `invalidate()` at 60Hz when anything is
+ * lively (active agent / orbiting / camera transition / auto-rotate) and
+ * drops to ~15fps when fully idle.
+ */
+function FrameDriver({ lively }: { lively: boolean }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const id = window.setInterval(() => invalidate(), lively ? 1000 / 60 : 1000 / 15);
+    return () => window.clearInterval(id);
+  }, [lively, invalidate]);
+  return null;
+}
+
+/**
+ * 1Hz WebGL stats probe for the perf overlay (t_34dd1855). Writes
+ * `window.__rendererStats` — read by PerfOverlay, zero prop drilling.
+ */
+function RendererStatsProbe() {
+  const { gl } = useThree();
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    const w = window as unknown as {
+      __rendererStats?: { calls: number; triangles: number; geometries: number; textures: number };
+      __rendererStatsAt?: number;
+    };
+    if (t - (w.__rendererStatsAt ?? 0) >= 1) {
+      w.__rendererStatsAt = t;
+      w.__rendererStats = {
+        calls: gl.info.render.calls,
+        triangles: gl.info.render.triangles,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+      };
+    }
+  });
+  return null;
+}
+
 function CameraRig({
   preset,
   selectedPlacement,
@@ -60,6 +120,7 @@ function CameraRig({
   followCam,
   livePositionsRef,
   autoRotate,
+  onActivityChange,
 }: {
   preset: CameraPreset;
   selectedPlacement: DeskPlacement | null;
@@ -67,6 +128,7 @@ function CameraRig({
   followCam: boolean;
   livePositionsRef: MutableRefObject<Map<string, THREE.Vector3>>;
   autoRotate: boolean;
+  onActivityChange?: (active: boolean) => void;
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
@@ -107,7 +169,8 @@ function CameraRig({
       }
     }
     transitioning.current = true;
-  }, [preset, selectedPlacement, selectedAgentId, followCam, livePositionsRef]);
+    onActivityChange?.(true);
+  }, [preset, selectedPlacement, selectedAgentId, followCam, livePositionsRef, onActivityChange]);
 
   useFrame((_, delta) => {
     if (!controlsRef.current) return;
@@ -150,6 +213,7 @@ function CameraRig({
       controlsRef.current.target.distanceTo(desiredTarget.current) < 0.08
     ) {
       transitioning.current = false;
+      onActivityChange?.(false);
     }
   });
 
@@ -166,6 +230,10 @@ function CameraRig({
       maxPolarAngle={Math.PI / 2 - 0.04}
       onStart={() => {
         transitioning.current = false;
+        onActivityChange?.(true);
+      }}
+      onEnd={() => {
+        if (!transitioning.current) onActivityChange?.(false);
       }}
     />
   );
@@ -204,6 +272,9 @@ export const LabScene = memo(function LabScene({
   const livePositionsRef = externalLivePositionsRef ?? internalLivePositionsRef;
   const lite = quality === 'lite';
   const balanced = quality === 'balanced';
+  // Drop to dpr=1 while the user orbits or the camera transitions (t_19c2a005)
+  const [interacting, setInteracting] = useState(false);
+  const baseDpr = lite || balanced ? 1 : ([1, 1.5] as [number, number]);
   const visibleAgents = useMemo(() => {
     return snapshot.agents.filter((a) => {
       if (projectFilter && a.project_name !== projectFilter) return false;
@@ -227,10 +298,19 @@ export const LabScene = memo(function LabScene({
     ? placements.get(selectedAgentId) ?? null
     : null;
 
-  const activeCount = snapshot.agents.filter(
-    (a: AgentNode) =>
-      a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
-  ).length;
+  const activeCount = useMemo(
+    () =>
+      snapshot.agents.filter(
+        (a: AgentNode) =>
+          a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
+      ).length,
+    [snapshot.agents]
+  );
+
+  // Stable per-agent callbacks (t_4afcbdb9): inline arrows here would create
+  // new fn identities every render and break memo() in desk/character rows.
+  const handleSelectById = useCallback((id: string) => onSelectAgent(id), [onSelectAgent]);
+  const handleInspectById = useCallback((id: string) => onInspectTerminal(id), [onInspectTerminal]);
 
   const isDark = theme === 'dark';
   const bgColor = isDark ? '#040713' : '#93c5fd';
@@ -238,12 +318,15 @@ export const LabScene = memo(function LabScene({
   return (
     <Canvas
       shadows={!lite}
-      dpr={lite ? 1 : balanced ? [1, 1.5] : [1, 2]}
-      gl={{ preserveDrawingBuffer: true, antialias: !lite }}
+      dpr={interacting ? 1 : baseDpr}
+      frameloop="demand"
+      gl={{ preserveDrawingBuffer: false, antialias: !lite }}
       camera={{ position: [0, 9.6, 12.6], fov: 44 }}
-      onCreated={({ gl }) => {
+      onCreated={({ gl, scene, camera }) => {
         onRegisterCapture?.(() => {
           return new Promise<Blob | null>((resolve) => {
+            // Re-render synchronously then capture: works without preserveDrawingBuffer
+            gl.render(scene, camera);
             gl.domElement.toBlob((blob) => resolve(blob), 'image/png');
           });
         });
@@ -251,6 +334,9 @@ export const LabScene = memo(function LabScene({
       }}
       onPointerMissed={() => onSelectAgent(null)}
     >
+      <ShadowAutoUpdate activeCount={activeCount} />
+      <FrameDriver lively={activeCount > 0 || interacting || autoRotate} />
+      <RendererStatsProbe />
       <color attach="background" args={[bgColor]} />
       <fog attach="fog" args={[bgColor, isDark ? 28 : 34, isDark ? 76 : 86]} />
 
@@ -266,14 +352,14 @@ export const LabScene = memo(function LabScene({
         intensity={isDark ? 0.95 : 1.95}
         color={isDark ? '#93c5fd' : '#fffbeb'}
         castShadow
-        shadow-mapSize-width={lite || balanced ? 1024 : 2048}
-        shadow-mapSize-height={lite || balanced ? 1024 : 2048}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
         shadow-camera-near={1}
-        shadow-camera-far={55}
-        shadow-camera-left={-20}
-        shadow-camera-right={20}
-        shadow-camera-top={20}
-        shadow-camera-bottom={-20}
+        shadow-camera-far={45}
+        shadow-camera-left={-14}
+        shadow-camera-right={14}
+        shadow-camera-top={14}
+        shadow-camera-bottom={-14}
       />
       <pointLight
         position={[-5, 4.1, 1.5]}
@@ -303,6 +389,7 @@ export const LabScene = memo(function LabScene({
         followCam={followCam}
         livePositionsRef={livePositionsRef}
         autoRotate={autoRotate}
+        onActivityChange={setInteracting}
       />
 
       <OutdoorEnvironment theme={theme} weather={weather} />
@@ -342,8 +429,8 @@ export const LabScene = memo(function LabScene({
               selected={isSelected}
               theme={theme}
               lang={lang}
-              onSelect={(id) => onSelectAgent(id)}
-              onDoubleClick={(id) => onInspectTerminal(id)}
+              onSelect={handleSelectById}
+              onDoubleClick={handleInspectById}
             />
             <AgentCharacter
               agent={agent}
@@ -355,8 +442,8 @@ export const LabScene = memo(function LabScene({
               restroomOccupiedRef={restroomOccupiedRef}
               livePositionsRef={livePositionsRef}
               onBreakEvent={onAgentBreak}
-              onSelect={(id) => onSelectAgent(id)}
-              onDoubleClick={(id) => onInspectTerminal(id)}
+              onSelect={handleSelectById}
+              onDoubleClick={handleInspectById}
             />
           </group>
         );
