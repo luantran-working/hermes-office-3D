@@ -26,6 +26,7 @@ export interface Translations {
   settingDrone: string;
   settingBubbles: string;
   settingPets: string;
+  settingDecor: string;
   settingMinimap: string;
   settingPerfOverlay: string;
   settingShowHud: string;
@@ -39,6 +40,7 @@ export interface Translations {
   settingAlertSound: string;
   settingVoiceSound: string;
   settingAmbientSound: string;
+  settingCelebration: string;
   settingFollowCam: string;
   settingAutoFocus: string;
   autoFocusOff: string;
@@ -242,6 +244,7 @@ export interface Translations {
   boardAgentTokens: string;
   boardModelUsage: string;
   boardTopAgents: string;
+  boardTokenTvTitle: string;
   boardKanbanTitle: (n: number) => string;
   boardCronTitle: (n: number) => string;
   boardNoCron: string;
@@ -279,6 +282,7 @@ const EN: Translations = {
   settingDrone: 'Patrol Drone',
   settingBubbles: 'All Agent Bubbles',
   settingPets: 'Office Pets (Cat & Dog)',
+  settingDecor: 'Fish Tank & Token Wall TV',
   settingMinimap: '2D Radar Minimap (M)',
   settingPerfOverlay: 'Perf Overlay: FPS / draws / tick (P)',
   settingShowHud: 'Side HUD Panels (H)',
@@ -292,6 +296,7 @@ const EN: Translations = {
   settingAlertSound: 'Completion & Error Alerts',
   settingVoiceSound: 'Employee Voice (TTS)',
   settingAmbientSound: 'Gateway Core Ambience',
+  settingCelebration: 'Celebration FX on Task Done / Cron (🎉)',
   settingFollowCam: 'Follow-Cam on Focus',
   settingAutoFocus: 'Auto-Focus on Activity',
   autoFocusOff: 'Off',
@@ -489,6 +494,7 @@ const EN: Translations = {
   boardAgentTokens: 'TOKEN USAGE BY RECENT AGENT SESSION',
   boardModelUsage: 'MODEL USAGE',
   boardTopAgents: 'TOP AGENTS BY TOKENS & TOOLS',
+  boardTokenTvTitle: 'TOKEN WALL TV // LIVE USAGE',
   boardKanbanTitle: (n) => `KANBAN.DB // LIVE TASKS (${n})`,
   boardCronTitle: (n) => `CRON DISPATCH STATION (${n} JOBS)`,
   boardNoCron: 'No cron jobs in cron/jobs.json',
@@ -526,6 +532,7 @@ const VI: Translations = {
   settingDrone: 'Drone tuần tra',
   settingBubbles: 'Bong bóng nhân viên',
   settingPets: 'Pet Mèo & Chó 3D',
+  settingDecor: 'Bể cá & TV Token treo tường',
   settingMinimap: 'Bản đồ Radar 2D (M)',
   settingPerfOverlay: 'Lớp phủ hiệu năng: FPS / draw / tick (P)',
   settingShowHud: 'Hiện bảng 2 bên (H)',
@@ -539,6 +546,7 @@ const VI: Translations = {
   settingAlertSound: 'Âm báo hoàn thành & lỗi',
   settingVoiceSound: 'Giọng nói nhân viên',
   settingAmbientSound: 'Âm nền Ngày / Đêm',
+  settingCelebration: 'Hiệu ứng ăn mừng khi xong việc / cron (🎉)',
   settingFollowCam: 'Camera đi theo nhân viên',
   settingAutoFocus: 'Tự focus khi có việc',
   autoFocusOff: 'Tắt',
@@ -736,6 +744,7 @@ const VI: Translations = {
   boardAgentTokens: 'PHÂN BỔ TOKEN THEO PHIÊN AGENT GẦN NHẤT',
   boardModelUsage: 'MODEL USAGE',
   boardTopAgents: 'TOP AGENT HOẠT ĐỘNG & TOOL CALLS',
+  boardTokenTvTitle: 'TV TOKEN // SỬ DỤNG TRỰC TIẾP',
   boardKanbanTitle: (n) => `KANBAN.DB // LIVE TASKS (${n})`,
   boardCronTitle: (n) => `TRẠM CRON DISPATCH (${n} JOBS)`,
   boardNoCron: 'Không có cron job trong cron/jobs.json',

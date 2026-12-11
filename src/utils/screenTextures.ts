@@ -613,3 +613,71 @@ export function drawCronStationBoard(
     );
   });
 }
+
+/**
+ * Wall-mounted TV token chart (t_b873ad95): live per-agent token bars
+ * from the snapshot. Redrawn data-driven (no per-frame repaint) — the
+ * caller bumps `tick` on a slow interval for the LIVE pulse only.
+ */
+export function drawTokenWallTV(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  stats: SystemStats,
+  agents: AgentNode[],
+  tick: number,
+  lang: Language = 'en'
+) {
+  const tr = getTranslations(lang);
+  ctx.fillStyle = '#04070f';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#0b1526';
+  ctx.fillRect(0, 0, w, 46);
+  ctx.fillStyle = '#a78bfa';
+  ctx.fillRect(0, 44, w, 2);
+
+  ctx.fillStyle = '#f5f3ff';
+  ctx.font = '700 19px "Onest Variable", sans-serif';
+  ctx.fillText(tr.boardTokenTvTitle, 18, 30);
+
+  ctx.fillStyle = tick % 2 === 0 ? '#a78bfa' : '#7c3aed';
+  ctx.beginPath();
+  ctx.arc(w - 78, 23, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#c4b5fd';
+  ctx.font = '700 12px "Geist Mono Variable", monospace';
+  ctx.fillText('LIVE', w - 66, 28);
+
+  const total = stats.total_input_tokens + stats.total_output_tokens + stats.in_flight_tokens;
+  ctx.fillStyle = '#a78bfa';
+  ctx.font = '800 34px "Geist Mono Variable", monospace';
+  ctx.fillText(total.toLocaleString('en-US'), 18, 92);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 12px "Geist Mono Variable", monospace';
+  ctx.fillText(
+    `IN ${fmtTokens(stats.total_input_tokens)} · OUT ${fmtTokens(stats.total_output_tokens)} · 24H ${fmtTokens(stats.today_tokens)}`,
+    18,
+    114
+  );
+
+  const top = [...agents]
+    .sort((a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens))
+    .slice(0, 7);
+  const maxTok = Math.max(...top.map((a) => a.input_tokens + a.output_tokens), 1);
+  const barX = 150;
+  const barMax = w - barX - 92;
+  top.forEach((ag, idx) => {
+    const y = 140 + idx * 20;
+    const tok = ag.input_tokens + ag.output_tokens;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 11px "Geist Mono Variable", monospace';
+    ctx.fillText(ag.name.slice(0, 15), 18, y);
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+    ctx.fillRect(barX, y - 10, barMax, 11);
+    ctx.fillStyle = ag.has_error ? '#ef4444' : ag.has_active_lease ? '#34d399' : '#a78bfa';
+    ctx.fillRect(barX, y - 10, Math.max(4, (tok / maxTok) * barMax), 11);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(fmtTokens(tok), barX + barMax + 6, y);
+  });
+}

@@ -22,6 +22,7 @@ import { useVoiceAnnouncer } from './hooks/useVoiceAnnouncer';
 import { useLiveTokenCounter } from './hooks/useLiveTokenCounter';
 import { useSnapshotFeed } from './hooks/useSnapshotFeed';
 import { useDesktopNotifier, useLabNotifications } from './hooks/useLabNotifications';
+import { useCelebration } from './hooks/useCelebration';
 import { useLabAudio } from './hooks/useLabAudio';
 import { useThemeClock } from './hooks/useThemeClock';
 import { useUpdatePrompt } from './hooks/useUpdatePrompt';
@@ -173,6 +174,11 @@ export function App() {
     alertVol,
     sayVoice,
     sendDesktopNotification,
+  });
+
+  const { celebration } = useCelebration(snapshot, {
+    enabled: settings.celebrationEnabled,
+    volume: alertVol,
   });
 
   // Auto-focus the camera on an employee that starts a task or errors out.
@@ -360,6 +366,7 @@ export function App() {
             showAllBubbles={settings.showAllBubbles && !compactViewport}
             showDrone={settings.showDrone}
             showPets={settings.showPets}
+            showDecor={settings.showDecor}
             followCam={settings.followCam}
             weather={settings.weatherEffect}
             livePositionsRef={livePositionsRef}
@@ -367,6 +374,7 @@ export function App() {
             hideIdle={settings.hideIdle}
             cameraPreset={cameraPreset}
             quality={sceneQuality}
+            celebration={celebration}
           />
         </ErrorBoundary>
         <SceneHealthOverlay tr={tr} sceneReady={sceneReady} />

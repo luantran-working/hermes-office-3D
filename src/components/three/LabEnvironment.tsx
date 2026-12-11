@@ -2,6 +2,7 @@ import { memo, MutableRefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import { SceneText } from './SceneText';
+import { FishTank, TokenWallTV } from './LabDecor';
 import * as THREE from 'three';
 import {
   AgentNode,
@@ -31,6 +32,7 @@ interface LabEnvironmentProps {
   theme: ThemeMode;
   lang: Language;
   showDrone: boolean;
+  showDecor: boolean;
   restroomOccupiedRef?: MutableRefObject<boolean>;
   onFocusTelemetry: () => void;
   onFocusCron: () => void;
@@ -876,6 +878,7 @@ export const LabEnvironment = memo(function LabEnvironment({
   theme,
   lang,
   showDrone,
+  showDecor,
   restroomOccupiedRef,
   onFocusTelemetry,
   onFocusCron,
@@ -1187,6 +1190,14 @@ export const LabEnvironment = memo(function LabEnvironment({
 
       {/* Autonomous Patrol Drone */}
       {showDrone && <PatrolDrone />}
+
+      {/* Decor: fish tank + token wall TV (t_b873ad95, Settings toggle) */}
+      {showDecor && (
+        <>
+          <FishTank theme={theme} />
+          <TokenWallTV stats={stats} agents={agents} lang={lang} />
+        </>
+      )}
     </group>
   );
 });

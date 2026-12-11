@@ -17,6 +17,7 @@ import {
   Mic,
   Minimize2,
   Navigation,
+  PartyPopper,
   PawPrint,
   Plane,
   Download,
@@ -254,6 +255,30 @@ export function SettingsModal({
                 <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
               </span>
               <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() =>
+                setSettings((prev) => ({ ...prev, celebrationEnabled: !prev.celebrationEnabled }))
+              }
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <PartyPopper size={14} color="#f472b6" /> {tr.settingCelebration}
+              </span>
+              <span className={`toggle-pill ${settings.celebrationEnabled ? 'on' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              className="setting-row"
+              onClick={() => setSettings((prev) => ({ ...prev, showDecor: !prev.showDecor }))}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ImageIcon size={14} color="#a78bfa" /> {tr.settingDecor}
+              </span>
+              <span className={`toggle-pill ${settings.showDecor ? 'on' : ''}`} />
             </button>
 
             <button

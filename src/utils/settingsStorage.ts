@@ -17,6 +17,7 @@ export interface LabSettings {
   showHudPanels: boolean;
   showDrone: boolean;
   showPets: boolean;
+  showDecor: boolean;
   showMinimap: boolean;
   followCam: boolean;
   showPerfOverlay: boolean;
@@ -41,6 +42,7 @@ export interface LabSettings {
   autoRotate: boolean;
   hideIdle: boolean;
   fullscreen: boolean;
+  celebrationEnabled: boolean;
   maxDesks: 8 | 12 | 20;
   cameraPreset: Exclude<CameraPreset, 'focus'>;
 }
@@ -58,6 +60,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   showHudPanels: true,
   showDrone: true,
   showPets: true,
+  showDecor: true,
   showMinimap: true,
   showPerfOverlay: false,
   followCam: true,
@@ -82,6 +85,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   autoRotate: false,
   hideIdle: false,
   fullscreen: false,
+  celebrationEnabled: true,
   maxDesks: 12,
   cameraPreset: 'overview',
 };
@@ -120,6 +124,10 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.showPets === 'boolean'
           ? parsed.showPets
           : DEFAULT_LAB_SETTINGS.showPets,
+      showDecor:
+        typeof parsed.showDecor === 'boolean'
+          ? parsed.showDecor
+          : DEFAULT_LAB_SETTINGS.showDecor,
       showMinimap:
         typeof parsed.showMinimap === 'boolean'
           ? parsed.showMinimap
@@ -193,6 +201,10 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.fullscreen === 'boolean'
           ? parsed.fullscreen
           : DEFAULT_LAB_SETTINGS.fullscreen,
+      celebrationEnabled:
+        typeof parsed.celebrationEnabled === 'boolean'
+          ? parsed.celebrationEnabled
+          : DEFAULT_LAB_SETTINGS.celebrationEnabled,
       maxDesks:
         parsed.maxDesks === 8 || parsed.maxDesks === 20 ? parsed.maxDesks : 12,
       cameraPreset:

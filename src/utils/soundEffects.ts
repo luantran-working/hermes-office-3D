@@ -283,6 +283,52 @@ export function playNotificationChime(
   }
 }
 
+export function playCelebrationFanfare(volume = 0.7): void {
+  if (volume <= 0.005) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const out = getOutputBus(ctx);
+    const now = ctx.currentTime;
+    // Rising major-arpeggio fanfare (C5 E5 G5 C6) + shimmer octave
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.09;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx >= 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.085 * volume, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.52);
+    });
+    // Mini party-popper noise bursts at start + mid
+    [0, 0.18, 0.36].forEach((offset) => {
+      const t0 = now + offset;
+      const noise = ctx.createBufferSource();
+      noise.buffer = getNoiseBuffer(ctx);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'highpass';
+      filt.frequency.setValueAtTime(2800, t0);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.05 * volume, t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+      noise.connect(filt);
+      filt.connect(gain);
+      gain.connect(out);
+      noise.start(t0);
+      noise.stop(t0 + 0.1);
+    });
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
 export function playInteractionSfx(
   kind: 'click' | 'coffee' | 'restroom' | 'cat' | 'dog' | 'core',
   volume = 0.65

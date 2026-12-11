@@ -17,6 +17,7 @@ import {
 } from '../../utils/labLayout';
 import { Language } from '../../utils/i18n';
 import { LabEnvironment } from './LabEnvironment';
+import { CelebrationFx, CelebrationTrigger } from './CelebrationFx';
 import { LabPets } from './LabPets';
 import { OutdoorEnvironment } from './OutdoorEnvironment';
 import { WorkstationDesk } from './WorkstationDesk';
@@ -44,6 +45,7 @@ interface LabSceneProps {
   showAllBubbles: boolean;
   showDrone: boolean;
   showPets: boolean;
+  showDecor: boolean;
   followCam?: boolean;
   weather?: 'clear' | 'rain';
   livePositionsRef?: MutableRefObject<Map<string, THREE.Vector3>>;
@@ -51,6 +53,7 @@ interface LabSceneProps {
   hideIdle: boolean;
   cameraPreset: CameraPreset;
   quality?: 'high' | 'balanced' | 'lite';
+  celebration?: CelebrationTrigger | null;
 }
 
 function ShadowAutoUpdate({ activeCount }: { activeCount: number }) {
@@ -259,6 +262,7 @@ export const LabScene = memo(function LabScene({
   showAllBubbles,
   showDrone,
   showPets,
+  showDecor,
   followCam = true,
   weather = 'clear',
   livePositionsRef: externalLivePositionsRef,
@@ -266,6 +270,7 @@ export const LabScene = memo(function LabScene({
   hideIdle,
   cameraPreset,
   quality = 'high',
+  celebration = null,
 }: LabSceneProps) {
   const restroomOccupiedRef = useRef(false);
   const internalLivePositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
@@ -340,7 +345,7 @@ export const LabScene = memo(function LabScene({
       onPointerMissed={() => onSelectAgent(null)}
     >
       <ShadowAutoUpdate activeCount={activeCount} />
-      <FrameDriver lively={activeCount > 0 || interacting || autoRotate} />
+      <FrameDriver lively={activeCount > 0 || interacting || autoRotate || celebration !== null || showDecor} />
       <RendererStatsProbe />
       <color attach="background" args={[bgColor]} />
       <fog attach="fog" args={[bgColor, isDark ? 28 : 34, isDark ? 76 : 86]} />
@@ -410,6 +415,7 @@ export const LabScene = memo(function LabScene({
         theme={theme}
         lang={lang}
         showDrone={showDrone}
+        showDecor={showDecor}
         restroomOccupiedRef={restroomOccupiedRef}
         onFocusTelemetry={onFocusTelemetry}
         onFocusCron={onFocusCron}
@@ -464,6 +470,8 @@ export const LabScene = memo(function LabScene({
       />
 
       {showPets && <LabPets theme={theme} onInteractPet={(pet) => onInteractSfx?.(pet)} />}
+
+      {celebration && <CelebrationFx trigger={celebration} quality={quality} />}
     </Canvas>
   );
 });
