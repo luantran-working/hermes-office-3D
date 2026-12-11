@@ -1,7 +1,7 @@
 {
   "name": "hermes-office-3d",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Hermes Office 3D — Interactive 3D Multi-Agent Observatory for Hermes",
   "type": "module",
   "scripts": {

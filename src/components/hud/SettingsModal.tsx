@@ -31,6 +31,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Translations } from '../../utils/i18n';
 import { ensureNotificationPermission } from '../../utils/notifications';
@@ -433,6 +434,31 @@ export function SettingsModal({
                 >
                   {tr.weatherRain}
                 </button>
+              </div>
+            </div>
+
+            <div className="setting-row" style={{ cursor: 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Zap size={14} color="#f59e0b" /> {tr.settingBeamStyle}
+              </span>
+              <div className="segmented-group">
+                {(
+                  [
+                    ['laser', tr.beamLaser],
+                    ['neon', tr.beamNeon],
+                    ['off', tr.beamOff],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`seg-btn ${settings.beamStyle === value ? 'active' : ''}`}
+                    style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                    onClick={() => setSettings((prev) => ({ ...prev, beamStyle: value }))}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
 

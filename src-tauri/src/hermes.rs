@@ -537,6 +537,76 @@ fn read_gateway_status(home: &Path) -> GatewayStatus {
     }
 }
 
+/// PIDs observed alive by the last OS enumeration + when it ran.
+static ALIVE_PID_CACHE: std::sync::Mutex<Option<(std::time::Instant, HashSet<u32>)>> =
+    std::sync::Mutex::new(None);
+const ALIVE_PID_TTL_SECS: u64 = 30;
+
+/// One OS enumeration per TTL window (not one per tracked PID): `tasklist`
+/// on Windows, `ps` elsewhere. Fail-open — if enumeration fails and there is
+/// no cache, the PID is assumed alive so a transient error can't mass-flip
+/// sessions to idle.
+fn pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    {
+        let guard = ALIVE_PID_CACHE.lock().ok();
+        if let Some(g) = guard.as_ref() {
+            if let Some((at, set)) = g.as_ref() {
+                if at.elapsed().as_secs() < ALIVE_PID_TTL_SECS {
+                    return set.contains(&pid);
+                }
+            }
+        }
+    }
+    let mut set: HashSet<u32> = HashSet::new();
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = Command::new("tasklist")
+            .args(["/FO", "CSV", "/NH"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                // "name","PID",... — PID is the 2nd quoted field.
+                let mut fields = line.split("\",\"");
+                fields.next();
+                if let Some(pid_field) = fields.next() {
+                    let pid_field = pid_field.trim_matches('"');
+                    if let Ok(p) = pid_field.parse::<u32>() {
+                        set.insert(p);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(out) = Command::new("ps").args(["-e", "-o", "pid="]).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for tok in text.split_whitespace() {
+                if let Ok(p) = tok.parse::<u32>() {
+                    set.insert(p);
+                }
+            }
+        }
+    }
+    let ok = if set.is_empty() {
+        // Enumeration produced nothing (command failed?): fail open unless we
+        // somehow have no cache at all to consult — assume alive.
+        true
+    } else {
+        set.contains(&pid)
+    };
+    if !set.is_empty() {
+        if let Ok(mut g) = ALIVE_PID_CACHE.lock() {
+            *g = Some((std::time::Instant::now(), set));
+        }
+    }
+    ok
+}
+
 fn read_processes(home: &Path) -> Vec<ProcessInfo> {
     let path = home.join("processes.json");
     let Ok(raw) = fs::read_to_string(&path) else {
@@ -577,6 +647,12 @@ fn read_processes(home: &Path) -> Vec<ProcessInfo> {
                 .and_then(|x| x.as_f64())
                 .unwrap_or(0.0);
             let has_output_log = has_log.contains(&session_id);
+            // Drop stale rows: unknown PID or no longer alive at the OS level.
+            // Without this, a dead background process pins its session on
+            // "working" forever (t_7e5e6550).
+            if !pid_alive(pid) {
+                return None;
+            }
             Some(ProcessInfo {
                 session_id,
                 command: truncate_str(&command, 100),
@@ -1733,7 +1809,13 @@ pub fn collect_snapshot(max_desks: usize) -> LabSnapshot {
                 );
                 let model = model_opt.unwrap_or_else(|| "unknown".to_string());
                 let role = infer_role(&source, parent_session_id.as_deref(), &title);
-                let has_active_lease = active_leases.contains(&id);
+                // A lease row alone doesn't mean "running": interrupted
+                // deliveries leave orphaned leases behind. Only trust a lease
+                // whose session showed activity in the last 15 minutes; older
+                // than that, the turn is dead and the session falls through
+                // to completed/idle below (t_7e5e6550).
+                let has_active_lease =
+                    active_leases.contains(&id) && now - last_activity_at < 900.0;
 
                 let mut recent_steps: Vec<AgentStep> = Vec::new();
                 let mut latest_msg_role: Option<String> = None;

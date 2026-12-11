@@ -46,6 +46,7 @@ interface LabSceneProps {
   showDrone: boolean;
   showPets: boolean;
   showDecor: boolean;
+  beamStyle?: 'laser' | 'neon' | 'off';
   followCam?: boolean;
   weather?: 'clear' | 'rain';
   livePositionsRef?: MutableRefObject<Map<string, THREE.Vector3>>;
@@ -263,6 +264,7 @@ export const LabScene = memo(function LabScene({
   showDrone,
   showPets,
   showDecor,
+  beamStyle = 'laser',
   followCam = true,
   weather = 'clear',
   livePositionsRef: externalLivePositionsRef,
@@ -463,6 +465,7 @@ export const LabScene = memo(function LabScene({
       <DataFlowBeams
         flows={snapshot.flows}
         placements={placements}
+        style={beamStyle}
         hasActiveCron={snapshot.cron_jobs.some((j) => j.enabled)}
         hasActiveKanban={snapshot.kanban_tasks.some(
           (k) => k.status === 'in_progress' || k.status === 'running'

@@ -5,6 +5,7 @@ export type GraphicsQualitySetting = 'auto' | 'high' | 'balanced' | 'lite';
 export type VoiceFilterSetting = 'all' | 'important';
 export type ThemeScheduleSetting = 'manual' | 'auto_clock';
 export type WeatherEffectSetting = 'clear' | 'rain';
+export type BeamStyleSetting = 'laser' | 'neon' | 'off';
 /** When the camera should jump to an employee on its own. */
 export type AutoFocusAgentSetting = 'off' | 'errors' | 'tasks';
 
@@ -18,6 +19,7 @@ export interface LabSettings {
   showDrone: boolean;
   showPets: boolean;
   showDecor: boolean;
+  beamStyle: BeamStyleSetting;
   showMinimap: boolean;
   followCam: boolean;
   showPerfOverlay: boolean;
@@ -61,6 +63,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   showDrone: true,
   showPets: true,
   showDecor: true,
+  beamStyle: 'laser',
   showMinimap: true,
   showPerfOverlay: false,
   followCam: true,
@@ -108,6 +111,8 @@ export function loadLabSettings(): LabSettings {
       theme: parsed.theme === 'light' ? 'light' : 'dark',
       themeSchedule: parsed.themeSchedule === 'auto_clock' ? 'auto_clock' : 'manual',
       weatherEffect: parsed.weatherEffect === 'rain' ? 'rain' : 'clear',
+      beamStyle:
+        parsed.beamStyle === 'neon' || parsed.beamStyle === 'off' ? parsed.beamStyle : 'laser',
       showAllBubbles:
         typeof parsed.showAllBubbles === 'boolean'
           ? parsed.showAllBubbles

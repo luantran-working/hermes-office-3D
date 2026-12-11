@@ -83,6 +83,10 @@ export interface Translations {
   settingWeather: string;
   weatherClear: string;
   weatherRain: string;
+  settingBeamStyle: string;
+  beamLaser: string;
+  beamNeon: string;
+  beamOff: string;
   tabSettingsGeneral: string;
   tabSettingsAudio: string;
   tabSettingsSystem: string;
@@ -340,6 +344,10 @@ const EN: Translations = {
   settingWeather: 'Outdoor Weather',
   weatherClear: 'Clear Sky',
   weatherRain: 'Light Rain',
+  settingBeamStyle: 'Data Beam Style',
+  beamLaser: 'Laser',
+  beamNeon: 'Neon',
+  beamOff: 'Off',
   tabSettingsGeneral: 'Display & 3D',
   tabSettingsAudio: 'Audio & Voice',
   tabSettingsSystem: 'System',
@@ -590,6 +598,10 @@ const VI: Translations = {
   settingWeather: 'Thời tiết ngoài sân',
   weatherClear: 'Quang đãng',
   weatherRain: 'Mưa nhẹ',
+  settingBeamStyle: 'Kiểu tia dữ liệu',
+  beamLaser: 'Laser',
+  beamNeon: 'Neon',
+  beamOff: 'Tắt',
   tabSettingsGeneral: 'Hiển thị 3D',
   tabSettingsAudio: 'Âm thanh',
   tabSettingsSystem: 'Hệ thống',

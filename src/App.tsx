@@ -367,6 +367,7 @@ export function App() {
             showDrone={settings.showDrone}
             showPets={settings.showPets}
             showDecor={settings.showDecor}
+            beamStyle={settings.beamStyle}
             followCam={settings.followCam}
             weather={settings.weatherEffect}
             livePositionsRef={livePositionsRef}

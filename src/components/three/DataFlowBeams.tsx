@@ -10,6 +10,7 @@ interface DataFlowBeamsProps {
   placements: Map<string, DeskPlacement>;
   hasActiveCron?: boolean;
   hasActiveKanban?: boolean;
+  style?: 'laser' | 'neon' | 'off';
 }
 
 function FlowBeam({
@@ -18,15 +19,19 @@ function FlowBeam({
   color,
   active,
   speed,
+  laser,
 }: {
   start: THREE.Vector3;
   end: THREE.Vector3;
   color: string;
   active: boolean;
   speed: number;
+  laser: boolean;
 }) {
   const pulse1Ref = useRef<THREE.Mesh>(null);
   const pulse2Ref = useRef<THREE.Mesh>(null);
+  // drei Line2 object — .material is the LineMaterial whose opacity we flicker
+  const glowLineRef = useRef<{ material: THREE.Material | THREE.Material[] } | null>(null);
 
   // Memo on coordinates, not object identity: placements Map is rebuilt per tick
   const startKey = `${start.x.toFixed(2)},${start.y.toFixed(2)},${start.z.toFixed(2)}`;
@@ -47,15 +52,70 @@ function FlowBeam({
 
   useFrame(({ clock }) => {
     if (!active) return;
-    const t1 = (clock.getElapsedTime() * speed) % 1;
+    const t = clock.getElapsedTime();
+    const t1 = (t * speed) % 1;
     const t2 = (t1 + 0.5) % 1;
     if (pulse1Ref.current) {
       curve.getPoint(t1, pulse1Ref.current.position);
+      if (laser) {
+        const s = 1 + 0.25 * Math.sin(t * 18);
+        pulse1Ref.current.scale.setScalar(s);
+      }
     }
     if (pulse2Ref.current) {
       curve.getPoint(t2, pulse2Ref.current.position);
+      if (laser) {
+        const s = 1 + 0.25 * Math.sin(t * 18 + Math.PI);
+        pulse2Ref.current.scale.setScalar(s);
+      }
+    }
+    if (laser && glowLineRef.current) {
+      const m = glowLineRef.current.material as THREE.LineBasicMaterial;
+      if (m && typeof m.opacity === 'number') m.opacity = 0.32 + 0.1 * Math.sin(t * 14);
     }
   });
+
+  if (laser) {
+    return (
+      <group>
+        {/* Outer glow halo (additive) */}
+        <QuadraticBezierLine
+          ref={glowLineRef as never}
+          start={start}
+          mid={mid}
+          end={end}
+          color={color}
+          lineWidth={active ? 5 : 2.5}
+          transparent
+          opacity={active ? 0.35 : 0.14}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+        {/* Hot white core */}
+        <QuadraticBezierLine
+          start={start}
+          mid={mid}
+          end={end}
+          color={active ? '#ffffff' : color}
+          lineWidth={active ? 1.6 : 1}
+          transparent
+          opacity={active ? 0.95 : 0.3}
+        />
+        {active && (
+          <>
+            <mesh ref={pulse1Ref}>
+              <sphereGeometry args={[0.085, 12, 12]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.95} />
+            </mesh>
+            <mesh ref={pulse2Ref}>
+              <sphereGeometry args={[0.06, 10, 10]} />
+              <meshBasicMaterial color={color} transparent opacity={0.9} />
+            </mesh>
+          </>
+        )}
+      </group>
+    );
+  }
 
   return (
     <group>
@@ -97,7 +157,9 @@ export const DataFlowBeams = memo(function DataFlowBeams({
   placements,
   hasActiveCron = false,
   hasActiveKanban = false,
+  style = 'laser',
 }: DataFlowBeamsProps) {
+  const laser = style === 'laser';
   const coreVec = useMemo(
     () => new THREE.Vector3(GATEWAY_CORE_POS[0], 1.65, GATEWAY_CORE_POS[2]),
     []
@@ -129,13 +191,15 @@ export const DataFlowBeams = memo(function DataFlowBeams({
     return v;
   };
 
+  if (style === 'off') return null;
+
   return (
     <group>
       {hasActiveCron && (
-        <FlowBeam start={cronVec} end={coreVec} color="#10b981" active speed={0.42} />
+        <FlowBeam start={cronVec} end={coreVec} color="#10b981" active speed={0.42} laser={laser} />
       )}
       {hasActiveKanban && (
-        <FlowBeam start={kanbanVec} end={coreVec} color="#818cf8" active speed={0.36} />
+        <FlowBeam start={kanbanVec} end={coreVec} color="#818cf8" active speed={0.36} laser={laser} />
       )}
       {flows.map((flow) => {
         const fromPos = getEndpoint(flow.from_id);
@@ -157,6 +221,7 @@ export const DataFlowBeams = memo(function DataFlowBeams({
             color={color}
             active={flow.active}
             speed={flow.kind === 'delegation' ? 0.55 : 0.85}
+            laser={laser}
           />
         );
       })}
