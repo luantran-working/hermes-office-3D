@@ -6,6 +6,7 @@ import type { AvailableUpdate } from '../../utils/updatePrompt';
 import type { DataMode } from '../../utils/snapshotSource';
 import type { EnglishVoiceOption } from '../../utils/soundEffects';
 import { SettingsModal } from './SettingsModal';
+import { BoardDialog } from './BoardDialog';
 import { LaunchWorkModal } from './LaunchWorkModal';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { TerminalFocusModal } from './TerminalFocusModal';
@@ -47,6 +48,10 @@ export interface LabModalsProps {
   onCaptureScreenshot: () => void;
   onRefresh: () => void;
   onCloseSettings: () => void;
+
+  // Board dialog (all kanban boards grouped by project)
+  boardOpen: boolean;
+  onCloseBoard: () => void;
 
   // Launch work
   launchOpen: boolean;
@@ -111,6 +116,8 @@ export const LabModals = memo(function LabModals(props: LabModalsProps) {
     onCaptureScreenshot,
     onRefresh,
     onCloseSettings,
+    boardOpen,
+    onCloseBoard,
     launchOpen,
     projects,
     compactViewport,
@@ -168,6 +175,10 @@ export const LabModals = memo(function LabModals(props: LabModalsProps) {
           onToast={showToast}
           onClose={onCloseSettings}
         />
+      )}
+
+      {boardOpen && (
+        <BoardDialog tr={tr} onClose={onCloseBoard} onToast={showToast} />
       )}
 
       {launchOpen && (

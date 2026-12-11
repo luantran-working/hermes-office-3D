@@ -5,10 +5,11 @@ mod bridge;
 
 use hermes::{
     cancel_chat_run, collect_snapshot, create_kanban_task_entry, delete_kanban_task_entry,
-    kill_tracked_process, open_local_directory, read_process_output_log,
+    kill_tracked_process, open_local_directory, read_kanban_boards, read_process_output_log,
     read_session_chat_history, resolve_hermes_home, save_lab_screenshot_png,
     save_session_report_md, spawn_session_chat, stage_attachment_file, toggle_cron_job_entry,
-    trigger_cron_job_entry, update_kanban_task_status_entry, ChatMessageItem, LabSnapshot,
+    trigger_cron_job_entry, update_kanban_task_status_entry, ChatMessageItem, KanbanBoardSummary,
+    LabSnapshot,
     SharedChatEvents,
 };
 use snapshot_cache::{has_active_lease, SharedSnapshotCache, SnapshotCache};
@@ -164,6 +165,12 @@ fn update_kanban_status(id: String, status: String) -> Result<(), String> {
 #[tauri::command]
 fn delete_kanban_task(id: String) -> Result<(), String> {
     delete_kanban_task_entry(&id)
+}
+
+/// On-demand board listing for the board dialog (kept out of the snapshot tick).
+#[tauri::command]
+fn get_kanban_boards() -> Vec<KanbanBoardSummary> {
+    read_kanban_boards()
 }
 
 #[tauri::command]
@@ -392,6 +399,7 @@ pub fn run() {
             create_kanban_task,
             update_kanban_status,
             delete_kanban_task,
+            get_kanban_boards,
             trigger_cron_job,
             toggle_cron_job,
             save_lab_screenshot,

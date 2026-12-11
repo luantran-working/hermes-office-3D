@@ -77,7 +77,12 @@ export const Minimap2D = memo(function Minimap2D({
   }, [agents, hideIdle, projectFilter, selectedAgentId]);
 
   const placements = useMemo(
-    () => computeAgentPositions(visibleAgents),
+    () =>
+      computeAgentPositions(visibleAgents, {
+        retainIds: agents.map((a) => a.id),
+      }),
+    // agents array identity changes per tick; depend on a stable key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleAgents]
   );
 

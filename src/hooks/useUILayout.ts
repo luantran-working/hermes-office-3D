@@ -103,10 +103,12 @@ interface HotkeysOptions {
   effectiveTheme: 'light' | 'dark';
   paletteOpen: boolean;
   settingsOpen: boolean;
+  boardOpen: boolean;
   launchOpen: boolean;
   terminalFocusAgentId: string | null;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
+  setBoardOpen: Dispatch<SetStateAction<boolean>>;
   setLaunchOpen: Dispatch<SetStateAction<boolean>>;
   setTerminalFocusAgentId: Dispatch<SetStateAction<string | null>>;
   setSelectedAgentId: Dispatch<SetStateAction<string | null>>;
@@ -120,10 +122,12 @@ export function useGlobalHotkeys({
   effectiveTheme,
   paletteOpen,
   settingsOpen,
+  boardOpen,
   launchOpen,
   terminalFocusAgentId,
   setPaletteOpen,
   setSettingsOpen,
+  setBoardOpen,
   setLaunchOpen,
   setTerminalFocusAgentId,
   setSelectedAgentId,
@@ -173,6 +177,8 @@ export function useGlobalHotkeys({
         setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }));
       } else if (e.key.toLowerCase() === 'p') {
         setSettings((prev) => ({ ...prev, showPerfOverlay: !prev.showPerfOverlay }));
+      } else if (e.key.toLowerCase() === 'b') {
+        setBoardOpen((prev) => !prev);
       } else if (e.key === 'Escape') {
         if (paletteOpen) {
           setPaletteOpen(false);
@@ -184,6 +190,10 @@ export function useGlobalHotkeys({
         }
         if (launchOpen) {
           setLaunchOpen(false);
+          return;
+        }
+        if (boardOpen) {
+          setBoardOpen(false);
           return;
         }
         if (settingsOpen) {
@@ -202,11 +212,13 @@ export function useGlobalHotkeys({
     effectiveTheme,
     paletteOpen,
     settingsOpen,
+    boardOpen,
     launchOpen,
     terminalFocusAgentId,
     setSettings,
     setPaletteOpen,
     setSettingsOpen,
+    setBoardOpen,
     setLaunchOpen,
     setTerminalFocusAgentId,
     setSelectedAgentId,

@@ -45,6 +45,7 @@ export function App() {
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>(settings.cameraPreset);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'audio' | 'system'>('general');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileSheetTab, setMobileSheetTab] = useState<MobileSheetTab>('roster');
@@ -211,6 +212,8 @@ export function App() {
     handleToggleHud,
     handleOpenPalette,
     handleOpenSettings,
+    handleOpenBoard,
+    handleCloseBoard,
     handleInteractBookshelf,
     handleInteractSfx,
     handleAgentBreak,
@@ -231,6 +234,7 @@ export function App() {
     setRequestedTab,
     setPaletteOpen,
     setSettingsOpen,
+    setBoardOpen,
     setLaunchOpen,
     setTerminalFocusAgentId,
     setSceneReady,
@@ -244,10 +248,12 @@ export function App() {
     effectiveTheme,
     paletteOpen,
     settingsOpen,
+    boardOpen,
     launchOpen,
     terminalFocusAgentId,
     setPaletteOpen,
     setSettingsOpen,
+    setBoardOpen,
     setLaunchOpen,
     setTerminalFocusAgentId,
     setSelectedAgentId,
@@ -387,12 +393,14 @@ export function App() {
           showHudPanels={settings.showHudPanels}
           paletteOpen={paletteOpen}
           settingsOpen={settingsOpen}
+          boardOpen={boardOpen}
           onCameraPreset={handleCameraPreset}
           onToggleAutoRotate={handleToggleAutoRotate}
           onToggleTheme={handleToggleTheme}
           onToggleLanguage={handleToggleLanguage}
           onToggleHud={handleToggleHud}
           onOpenPalette={handleOpenPalette}
+          onOpenBoard={handleOpenBoard}
           onOpenSettings={handleOpenSettings}
         />
 
@@ -493,6 +501,8 @@ export function App() {
         onCaptureScreenshot={() => void handleCaptureScreenshot()}
         onRefresh={refresh}
         onCloseSettings={() => setSettingsOpen(false)}
+        boardOpen={boardOpen}
+        onCloseBoard={handleCloseBoard}
         launchOpen={launchOpen}
         projects={snapshot.projects}
         compactViewport={compactViewport}

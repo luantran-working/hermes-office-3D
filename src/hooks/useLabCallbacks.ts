@@ -38,6 +38,7 @@ interface LabCallbacksOptions {
   setRequestedTab: Dispatch<SetStateAction<RequestedTab>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
+  setBoardOpen: Dispatch<SetStateAction<boolean>>;
   setLaunchOpen: Dispatch<SetStateAction<boolean>>;
   setTerminalFocusAgentId: Dispatch<SetStateAction<string | null>>;
   setSceneReady: Dispatch<SetStateAction<boolean>>;
@@ -65,6 +66,7 @@ export function useLabCallbacks({
   setRequestedTab,
   setPaletteOpen,
   setSettingsOpen,
+  setBoardOpen,
   setLaunchOpen,
   setTerminalFocusAgentId,
   setSceneReady,
@@ -175,6 +177,8 @@ export function useLabCallbacks({
   );
   const handleOpenPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), [setSettingsOpen]);
+  const handleOpenBoard = useCallback(() => setBoardOpen(true), [setBoardOpen]);
+  const handleCloseBoard = useCallback(() => setBoardOpen(false), [setBoardOpen]);
 
   const handleInteractBookshelf = useCallback(() => {
     setSettings((prev) => ({ ...prev, showHudPanels: true }));
@@ -227,6 +231,8 @@ export function useLabCallbacks({
     handleToggleHud,
     handleOpenPalette,
     handleOpenSettings,
+    handleOpenBoard,
+    handleCloseBoard,
     handleInteractBookshelf,
     handleInteractSfx,
     handleAgentBreak,

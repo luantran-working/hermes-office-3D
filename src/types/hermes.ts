@@ -108,6 +108,15 @@ export interface CronJobInfo {
   last_error: string | null;
 }
 
+export interface KanbanBoardSummary {
+  slug: string;
+  name: string;
+  color: string;
+  total: number;
+  status_counts: Record<string, number>;
+  tasks: KanbanTask[];
+}
+
 export interface DelegationInfo {
   delegation_id: string;
   parent_session_id: string | null;

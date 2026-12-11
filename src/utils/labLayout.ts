@@ -126,12 +126,50 @@ export function getChannelPalette(channel: string): {
   }
 }
 
+export interface SeatOptions {
+  /**
+   * Ids whose seats must be kept even when absent from `agents` (e.g. agents
+   * hidden by the idle/project filter — they still exist, just not drawn).
+   * Seats are only assigned to agents in the `agents` list.
+   */
+  retainIds?: Iterable<string>;
+}
+
+/**
+ * Sticky seat registry: agent id -> desk slot index. Snapshot order from the
+ * backend is unstable (it reshuffles as sessions change state), so seating
+ * must NOT depend on array position — otherwise every reorder teleports the
+ * whole room. Existing agents keep their slot; newcomers take the lowest
+ * free slot in a deterministic order; departed agents release theirs.
+ */
+const seatByAgentId = new Map<string, number>();
+
+/** Test/dev hook: clear the sticky registry (e.g. HMR remount, unit tests). */
+export function resetSeatRegistry(): void {
+  seatByAgentId.clear();
+}
+
+function isActiveStatus(status: string): boolean {
+  return status === 'thinking' || status === 'tool_use' || status === 'working';
+}
+
 /**
  * Places agents into desk slots while clustering child sub-agents right next to
  * their parent agent so delegation handoffs stay visually grouped in pairs.
+ *
+ * Seating is sticky per agent id and immune to backend reorder: the input is
+ * sorted deterministically (active sessions first, then oldest start, then id)
+ * before the parent-child walk, so only genuinely new agents take new slots.
  */
-export function computeAgentPositions(agents: AgentNode[]): Map<string, DeskPlacement> {
+export function computeAgentPositions(agents: AgentNode[], opts?: SeatOptions): Map<string, DeskPlacement> {
   const byId = new Map(agents.map((a) => [a.id, a]));
+  const retain = new Set(opts?.retainIds ?? []);
+
+  // Release seats only of agents truly gone (not merely filtered from view).
+  for (const id of [...seatByAgentId.keys()]) {
+    if (!byId.has(id) && !retain.has(id)) seatByAgentId.delete(id);
+  }
+
   const childrenMap = new Map<string, AgentNode[]>();
   const roots: AgentNode[] = [];
 
@@ -144,6 +182,21 @@ export function computeAgentPositions(agents: AgentNode[]): Map<string, DeskPlac
       roots.push(agent);
     }
   }
+
+  // Deterministic order regardless of backend array order: working sessions
+  // first (they must stay visible/correct), then oldest start, then id.
+  const rank = (a: AgentNode): [number, number, string] => [
+    isActiveStatus(a.status) ? 0 : 1,
+    a.started_at || 0,
+    a.id,
+  ];
+  const cmp = (x: AgentNode, y: AgentNode): number => {
+    const [ax, bx, cx] = rank(x);
+    const [ay, by, cy] = rank(y);
+    return ax - ay || bx - by || (cx < cy ? -1 : cx > cy ? 1 : 0);
+  };
+  roots.sort(cmp);
+  for (const kids of childrenMap.values()) kids.sort(cmp);
 
   const ordered: AgentNode[] = [];
   const visited = new Set<string>();
@@ -158,12 +211,25 @@ export function computeAgentPositions(agents: AgentNode[]): Map<string, DeskPlac
   };
 
   for (const r of roots) pushWithChildren(r);
-  for (const a of agents) pushWithChildren(a);
+  for (const a of [...agents].sort(cmp)) pushWithChildren(a);
+
+  const taken = new Set(seatByAgentId.values());
+  let nextFree = 0;
+  const claimFree = (): number => {
+    while (taken.has(nextFree)) nextFree += 1;
+    taken.add(nextFree);
+    return nextFree;
+  };
 
   const map = new Map<string, DeskPlacement>();
-  ordered.forEach((agent, index) => {
-    map.set(agent.id, getDeskSlot(index));
-  });
+  for (const agent of ordered) {
+    let slot = seatByAgentId.get(agent.id);
+    if (slot === undefined) {
+      slot = claimFree();
+      seatByAgentId.set(agent.id, slot);
+    }
+    map.set(agent.id, getDeskSlot(slot));
+  }
   return map;
 }
 

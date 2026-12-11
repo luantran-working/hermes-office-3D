@@ -290,7 +290,12 @@ export const LabScene = memo(function LabScene({
   }, [snapshot.agents, hideIdle, projectFilter, selectedAgentId]);
 
   const placements = useMemo(
-    () => computeAgentPositions(visibleAgents),
+    () =>
+      computeAgentPositions(visibleAgents, {
+        retainIds: snapshot.agents.map((a) => a.id),
+      }),
+    // snapshot.agents array identity changes per tick; depend on a stable key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleAgents]
   );
 

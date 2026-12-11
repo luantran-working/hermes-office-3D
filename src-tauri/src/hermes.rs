@@ -128,6 +128,143 @@ pub struct KanbanTask {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KanbanBoardSummary {
+    pub slug: String,
+    pub name: String,
+    pub color: String,
+    pub total: i64,
+    pub status_counts: std::collections::BTreeMap<String, i64>,
+    pub tasks: Vec<KanbanTask>,
+}
+
+/// Max cards returned per board for the on-demand board dialog.
+const BOARD_DIALOG_TASKS_PER_BOARD: i64 = 100;
+
+fn read_board_tasks(conn: &Connection) -> Vec<KanbanTask> {
+    let mut tasks = Vec::new();
+    let sql = "
+        SELECT id, title, status, COALESCE(priority, 0), assignee, session_id,
+               worker_pid, created_at, started_at, completed_at, last_failure_error
+        FROM tasks
+        WHERE COALESCE(status, '') <> 'archived'
+        ORDER BY
+          CASE status
+            WHEN 'in_progress' THEN 0
+            WHEN 'running' THEN 0
+            WHEN 'blocked' THEN 1
+            WHEN 'todo' THEN 2
+            ELSE 3
+          END,
+          COALESCE(started_at, created_at) DESC
+        LIMIT ?1
+    ";
+
+    if let Ok(mut stmt) = conn.prepare(sql) {
+        if let Ok(rows) = stmt.query_map([BOARD_DIALOG_TASKS_PER_BOARD], |r| {
+            Ok(KanbanTask {
+                id: r.get::<_, String>(0)?,
+                title: truncate_str(&r.get::<_, String>(1)?, 70),
+                status: r.get::<_, String>(2)?,
+                priority: r.get::<_, i64>(3)?,
+                assignee: r.get::<_, Option<String>>(4)?,
+                session_id: r.get::<_, Option<String>>(5)?,
+                worker_pid: r.get::<_, Option<i64>>(6)?,
+                created_at: r.get::<_, i64>(7)?,
+                started_at: r.get::<_, Option<i64>>(8)?,
+                completed_at: r.get::<_, Option<i64>>(9)?,
+                last_failure_error: r
+                    .get::<_, Option<String>>(10)?
+                    .map(|s| truncate_str(&s, 100)),
+            })
+        }) {
+            tasks = rows.flatten().collect();
+        }
+    }
+    tasks
+}
+
+fn read_board_meta(boards_dir: &Path, slug: &str) -> (String, String) {
+    let mut name = slug.to_string();
+    let mut color = color_for_slug(slug);
+    let meta_path = boards_dir.join(slug).join("board.json");
+    if let Ok(raw) = std::fs::read_to_string(&meta_path) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(n) = v.get("name").and_then(|x| x.as_str()) {
+                let n = n.trim();
+                if !n.is_empty() {
+                    name = n.to_string();
+                }
+            }
+            if let Some(c) = v.get("color").and_then(|x| x.as_str()) {
+                let c = c.trim();
+                if !c.is_empty() {
+                    color = c.to_string();
+                }
+            }
+        }
+    }
+    (name, color)
+}
+
+/// On-demand snapshot of every kanban board (one row per boards/*/
+/// kanban.db). Kept OUT of the per-tick `collect_snapshot()` hot path — the
+/// board dialog fetches this once when opened.
+pub fn read_kanban_boards() -> Vec<KanbanBoardSummary> {
+    let boards_dir = resolve_hermes_home().join("kanban").join("boards");
+    let mut slugs: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&boards_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if let Some(s) = p.file_name().and_then(|n| n.to_str()) {
+                    slugs.push(s.to_string());
+                }
+            }
+        }
+    }
+    slugs.sort();
+
+    let mut out = Vec::with_capacity(slugs.len());
+    for slug in slugs {
+        let (name, color) = read_board_meta(&boards_dir, &slug);
+        let db_path = boards_dir.join(&slug).join("kanban.db");
+        if !db_path.exists() {
+            continue;
+        }
+        // Fresh read-only handle per board: on-demand call, never blocks writers.
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = match Connection::open_with_flags(&db_path, flags) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");
+        let mut status_counts: std::collections::BTreeMap<String, i64> =
+            std::collections::BTreeMap::new();
+        let mut total: i64 = 0;
+        if let Ok(mut stmt) = conn.prepare("SELECT status, COUNT(*) FROM tasks GROUP BY status") {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            }) {
+                for row in rows.flatten() {
+                    status_counts.insert(row.0, row.1);
+                    total += row.1;
+                }
+            }
+        }
+        let tasks = read_board_tasks(&conn);
+        out.push(KanbanBoardSummary {
+            slug,
+            name,
+            color,
+            total,
+            status_counts,
+            tasks,
+        });
+    }
+    out
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CronJobInfo {
     pub id: String,
     pub name: String,

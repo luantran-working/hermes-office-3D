@@ -243,7 +243,8 @@ export const AgentCharacter = memo(function AgentCharacter({
   useFrame(({ clock }, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const isIdle = agent.status === 'idle';
-    // Early-return for seated idle agents: snap to seat, skip sway/typing math
+    // Early-return for seated idle agents: glide toward seat, skip sway/typing math.
+    // (No hard snap — the seat can legitimately change when the room reshuffles.)
     if (
       isIdle &&
       !selected &&
@@ -251,8 +252,14 @@ export const AgentCharacter = memo(function AgentCharacter({
       coffeeProgress.current < 0.02 &&
       restroomProgress.current < 0.02
     ) {
+      const step = Math.min(1, delta * 7);
+      currentPos.current.lerp(seatWorld, step);
+      if (currentPos.current.distanceToSquared(seatWorld) < 0.000001) {
+        currentPos.current.copy(seatWorld);
+      }
+      currentRotY.current = lerpAngle(currentRotY.current, placement.rotationY, step);
       if (rootRef.current) {
-        rootRef.current.position.copy(seatWorld);
+        rootRef.current.position.copy(currentPos.current);
         rootRef.current.rotation.y = currentRotY.current;
       }
       if (livePositionsRef) {
@@ -261,9 +268,8 @@ export const AgentCharacter = memo(function AgentCharacter({
           vec = new THREE.Vector3();
           livePositionsRef.current.set(agent.id, vec);
         }
-        vec.copy(seatWorld);
+        vec.copy(currentPos.current);
       }
-      currentPos.current.copy(seatWorld);
       return;
     }
     const elapsed = clock.getElapsedTime();

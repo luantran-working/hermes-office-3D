@@ -7,6 +7,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  KanbanSquare,
   Languages,
   Map,
   Moon,
@@ -40,12 +41,14 @@ interface TopBarProps {
   showHudPanels: boolean;
   paletteOpen: boolean;
   settingsOpen: boolean;
+  boardOpen: boolean;
   onCameraPreset: (preset: Exclude<CameraPreset, 'focus'>) => void;
   onToggleAutoRotate: () => void;
   onToggleTheme: () => void;
   onToggleLanguage: () => void;
   onToggleHud: () => void;
   onOpenPalette: () => void;
+  onOpenBoard: () => void;
   onOpenSettings: () => void;
 }
 
@@ -69,12 +72,14 @@ export const TopBar = memo(function TopBar({
   showHudPanels,
   paletteOpen,
   settingsOpen,
+  boardOpen,
   onCameraPreset,
   onToggleAutoRotate,
   onToggleTheme,
   onToggleLanguage,
   onToggleHud,
   onOpenPalette,
+  onOpenBoard,
   onOpenSettings,
 }: TopBarProps) {
   return (
@@ -256,6 +261,16 @@ export const TopBar = memo(function TopBar({
           title="Command Palette (Ctrl+K)"
         >
           <Search size={13} />
+        </button>
+
+        <button
+          type="button"
+          className={`icon-btn ${boardOpen ? 'active' : ''}`}
+          onClick={onOpenBoard}
+          title={tr.tipBoard}
+          aria-label={tr.boardTitle}
+        >
+          <KanbanSquare size={13} />
         </button>
 
         <button

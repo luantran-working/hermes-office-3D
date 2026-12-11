@@ -202,6 +202,24 @@ export interface Translations {
   noCronJobs: string;
   kanbanTasks: (n: number) => string;
   noKanbanTasks: string;
+  tipBoard: string;
+  boardTitle: string;
+  boardSearch: string;
+  boardFilterAll: string;
+  boardFilterTodo: string;
+  boardFilterActive: string;
+  boardFilterDone: string;
+  boardNoResults: string;
+  boardLoadError: string;
+  boardLoading: string;
+  boardRetry: string;
+  boardCards: (n: number) => string;
+  boardProjects: string;
+  boardColTodo: string;
+  boardColRunning: string;
+  boardColBlocked: string;
+  boardColDone: string;
+  boardEmptyColumn: string;
 
   // Procs & Logs tabs
   noProcesses: string;
@@ -434,6 +452,24 @@ const EN: Translations = {
   noCronJobs: 'No cron jobs configured.',
   kanbanTasks: (n) => `KANBAN.DB TASKS (${n})`,
   noKanbanTasks: 'No tasks in kanban.db.',
+  tipBoard: 'All kanban boards by project (B)',
+  boardTitle: 'Kanban Boards by Project',
+  boardSearch: 'Search id, title, assignee...',
+  boardFilterAll: 'All',
+  boardFilterTodo: 'Todo',
+  boardFilterActive: 'Active',
+  boardFilterDone: 'Done',
+  boardNoResults: 'No matching cards.',
+  boardLoadError: 'Could not load boards.',
+  boardLoading: 'Loading boards…',
+  boardRetry: 'Retry',
+  boardCards: (n) => `${n} cards`,
+  boardProjects: 'Projects',
+  boardColTodo: 'Todo',
+  boardColRunning: 'Running',
+  boardColBlocked: 'Blocked',
+  boardColDone: 'Done',
+  boardEmptyColumn: 'No cards.',
 
   noProcesses: 'No tracked processes in processes.json.',
   filterLogsPlaceholder: 'Filter by tool, session...',
@@ -446,7 +482,7 @@ const EN: Translations = {
   statCron: 'Cron',
   statTools: 'Tools',
   statTotalTokens: 'Total Tokens',
-  shortcutsHint: 'Keys: 1-5 Views · T Theme · Space Orbit · H HUD · F11 Fullscreen · Esc Reset',
+  shortcutsHint: 'Keys: 1-5 Views · B Boards · T Theme · Space Orbit · H HUD · F11 Fullscreen · Esc Reset',
 
   boardTelemetryTitle: 'HERMES OFFICE 3D // TOKEN & AGENT TELEMETRY (LIVE DB)',
   boardSystemTokens: 'TOTAL SYSTEM TOKENS (IN + OUT)',
@@ -663,6 +699,24 @@ const VI: Translations = {
   noCronJobs: 'Không có cron job nào.',
   kanbanTasks: (n) => `KANBAN.DB TASKS (${n})`,
   noKanbanTasks: 'Chưa có task trong kanban.db.',
+  tipBoard: 'Tất cả board kanban theo project (B)',
+  boardTitle: 'Board Kanban theo Project',
+  boardSearch: 'Tìm theo id, tiêu đề, assignee...',
+  boardFilterAll: 'Tất cả',
+  boardFilterTodo: 'Cần làm',
+  boardFilterActive: 'Đang chạy',
+  boardFilterDone: 'Xong',
+  boardNoResults: 'Không có card nào khớp.',
+  boardLoadError: 'Không tải được board.',
+  boardLoading: 'Đang tải board…',
+  boardRetry: 'Thử lại',
+  boardCards: (n) => `${n} card`,
+  boardProjects: 'Project',
+  boardColTodo: 'Cần làm',
+  boardColRunning: 'Đang chạy',
+  boardColBlocked: 'Blocked',
+  boardColDone: 'Xong',
+  boardEmptyColumn: 'Chưa có card.',
 
   noProcesses: 'Không có background process nào trong processes.json.',
   filterLogsPlaceholder: 'Lọc theo tool, session...',
@@ -675,7 +729,7 @@ const VI: Translations = {
   statCron: 'Cron',
   statTools: 'Tool calls',
   statTotalTokens: 'Tổng Tokens',
-  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · T Sáng/Tối · Space Tự xoay · H HUD · F11 Toàn màn hình · Esc Thoát',
+  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · B Board · T Sáng/Tối · Space Tự xoay · H HUD · F11 Toàn màn hình · Esc Thoát',
 
   boardTelemetryTitle: 'HERMES OFFICE 3D // TOKEN & AGENT TELEMETRY (LIVE DB)',
   boardSystemTokens: 'TỔNG TOKENS TOÀN HỆ THỐNG (IN + OUT)',

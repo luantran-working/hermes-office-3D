@@ -13,15 +13,16 @@
 //!   GET  /api/process/log?session_id=
 //!   POST /api/process/kill
 //!   POST /api/kanban/create           -> {"id": "..."}
-//!   POST /api/kanban/status
-//!   POST /api/kanban/delete
-//!   POST /api/cron/run
-//!   POST /api/cron/toggle
-//!   POST /api/max_desks
+ //!   POST /api/kanban/status
+ //!   POST /api/kanban/delete
+//!   GET  /api/kanban/boards            -> KanbanBoardSummary[] JSON (read-only)
+ //!   POST /api/cron/run
+ //!   POST /api/cron/toggle
+ //!   POST /api/max_desks
 
 use crate::hermes::{
     cancel_chat_run, collect_snapshot, create_kanban_task_entry, delete_kanban_task_entry,
-    kill_tracked_process, read_process_output_log, read_session_chat_history,
+    kill_tracked_process, read_kanban_boards, read_process_output_log, read_session_chat_history,
     spawn_session_chat_with_store, stage_attachment_file, toggle_cron_job_entry,
     trigger_cron_job_entry, update_kanban_task_status_entry, SharedChatEvents,
 };
@@ -511,6 +512,9 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
                 Err(err) => write_json_err(&mut stream, "400 Bad Request", &err.to_string()),
             }
         }
+        "/api/kanban/boards" if req.method == "GET" => {
+            write_json_ok(&mut stream, &read_kanban_boards());
+        }
         "/api/cron/run" if req.method == "POST" => {
             if !is_authorized(&req, &state) {
                 write_json_err(&mut stream, "401 Unauthorized", "Invalid or missing bridge token");
@@ -568,6 +572,7 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
                     "/api/kanban/create",
                     "/api/kanban/status",
                     "/api/kanban/delete",
+                    "/api/kanban/boards",
                     "/api/cron/run",
                     "/api/cron/toggle",
                     "/api/process/log",
