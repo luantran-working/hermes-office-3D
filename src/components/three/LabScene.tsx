@@ -349,6 +349,17 @@ export const LabScene = memo(function LabScene({
     return detail.dpr[1] >= 2 ? detail.dpr : [detail.dpr[0], Math.min(1.5, detail.dpr[1])];
   }, [lite, balanced, detail]);
   const shadowMapSize = lite ? 512 : detail.shadowMapSize;
+
+  // Verification hook: proves the detail level reaches the renderer (shadow map
+  // edge + dpr budget), same convention as `window.__rendererStats`.
+  useEffect(() => {
+    (window as unknown as { __sceneDebug?: unknown }).__sceneDebug = {
+      detailLevel,
+      shadowMapSize,
+      dpr: baseDpr,
+      quality,
+    };
+  }, [detailLevel, shadowMapSize, baseDpr, quality]);
   const visibleAgents = useMemo(() => {
     return snapshot.agents.filter((a) => {
       if (projectFilter && a.project_name !== projectFilter) return false;

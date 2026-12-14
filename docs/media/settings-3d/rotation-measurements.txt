@@ -1,0 +1,8 @@
+Hermes Office 3D — cameraRotateSpeed verified through the Settings slider
+Method: open Settings > 3D Display > Camera, set #set-camera-rotate-speed, close,
+then sample window.__cameraDebug().azimuthDeg for 3s at ~60fps auto-rotate.
+
+slider   live autoRotateSpeed   measured orbit rate
+0.25     0.25                    -3.0 deg/s
+1.0      1                       -11.92 deg/s
+2.5      2.5                     -29.87 deg/s

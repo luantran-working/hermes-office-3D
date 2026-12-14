@@ -19,7 +19,9 @@ import {
   Gauge,
   Image as ImageIcon,
   Keyboard,
+  Layers,
   Maximize2,
+  Monitor,
   MessageSquare,
   Mic,
   Minimize2,
@@ -367,18 +369,6 @@ export function SettingsModal({
                   <button
                     type="button"
                     className="setting-row"
-                    aria-pressed={settings.showPets}
-                    onClick={() => setSettings((prev) => ({ ...prev, showPets: !prev.showPets }))}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
-                    </span>
-                    <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
-                  </button>
-
-                  <button
-                    type="button"
-                    className="setting-row"
                     aria-pressed={settings.showDecor}
                     onClick={() => setSettings((prev) => ({ ...prev, showDecor: !prev.showDecor }))}
                   >
@@ -615,8 +605,12 @@ export function SettingsModal({
               {generalGroup === 'workstations' && (
                 <>
                   <div className="setting-row" style={{ cursor: 'default' }}>
-                    <label className="setting-label" htmlFor="set-max-desks">
-                      {tr.settingMaxDesks}
+                    <label
+                      className="setting-label"
+                      htmlFor="set-max-desks"
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+                    >
+                      <Monitor size={14} color="#818cf8" /> {tr.settingMaxDesks}
                     </label>
                     <div className="segmented-group" role="group" aria-label={tr.settingMaxDesks}>
                       {([8, 12, 20] as const).map((n) => (
@@ -662,7 +656,12 @@ export function SettingsModal({
                   </button>
 
                   <div className="setting-row" style={{ cursor: 'default' }}>
-                    <span id="set-detail-level-label">{tr.settingDetailLevel}</span>
+                    <span
+                      id="set-detail-level-label"
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+                    >
+                      <Layers size={14} color="#38bdf8" /> {tr.settingDetailLevel}
+                    </span>
                     <div
                       className="segmented-group"
                       role="group"
@@ -692,7 +691,12 @@ export function SettingsModal({
                   </div>
 
                   <div className="setting-row" style={{ cursor: 'default' }}>
-                    <span id="set-bubble-density-label">{tr.settingBubbleDensity}</span>
+                    <span
+                      id="set-bubble-density-label"
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+                    >
+                      <MessageSquare size={14} color="#818cf8" /> {tr.settingBubbleDensity}
+                    </span>
                     <div
                       className="segmented-group"
                       role="group"
@@ -813,6 +817,18 @@ export function SettingsModal({
 
               {generalGroup === 'effects' && (
                 <>
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.showPets}
+                    onClick={() => setSettings((prev) => ({ ...prev, showPets: !prev.showPets }))}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
+                    </span>
+                    <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
+                  </button>
+
                   <div className="setting-row" style={{ cursor: 'default' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <Zap size={14} color="#f59e0b" /> {tr.settingBeamStyle}
