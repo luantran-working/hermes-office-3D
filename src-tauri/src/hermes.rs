@@ -372,14 +372,14 @@ pub fn resolve_hermes_home() -> PathBuf {
         .clone()
 }
 
-fn now_unix_secs() -> f64 {
+pub(crate) fn now_unix_secs() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
 }
 
-fn truncate_str(s: &str, max_chars: usize) -> String {
+pub(crate) fn truncate_str(s: &str, max_chars: usize) -> String {
     // Fast path + prefix cut: cap the input at ~2x max_chars BEFORE the
     // whitespace-collapse allocation. DB rows can be 120KB; collapsing the
     // whole string just to keep 110 chars cost an alloc + full scan per call.
@@ -430,7 +430,7 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
     out
 }
 
-fn clean_agent_name(display_name: Option<&str>, title: Option<&str>, source: &str, id: &str) -> String {
+pub(crate) fn clean_agent_name(display_name: Option<&str>, title: Option<&str>, source: &str, id: &str) -> String {
     if let Some(dn) = display_name {
         let trimmed = dn.trim();
         if !trimmed.is_empty() {
@@ -453,7 +453,7 @@ fn clean_agent_name(display_name: Option<&str>, title: Option<&str>, source: &st
     format!("{}-{}", source, short_id)
 }
 
-fn infer_role(source: &str, parent_session_id: Option<&str>, title: &str) -> String {
+pub(crate) fn infer_role(source: &str, parent_session_id: Option<&str>, title: &str) -> String {
     if source == "cron" {
         return "Cron Specialist".to_string();
     }
@@ -471,7 +471,7 @@ fn infer_role(source: &str, parent_session_id: Option<&str>, title: &str) -> Str
     }
 }
 
-fn read_gateway_status(home: &Path) -> GatewayStatus {
+pub(crate) fn read_gateway_status(home: &Path) -> GatewayStatus {
     let path = home.join("gateway_state.json");
     let Ok(raw) = fs::read_to_string(&path) else {
         return GatewayStatus {
@@ -731,7 +731,7 @@ static AGENT_LOG_CACHE: Mutex<Option<(u64, u64, AgentLogParsed)>> = Mutex::new(N
 type ErrorLogParsed = (Vec<ErrorAlert>, HashMap<String, String>);
 static ERROR_LOG_CACHE: Mutex<Option<(u64, u64, ErrorLogParsed)>> = Mutex::new(None);
 
-fn parse_agent_logs(
+pub(crate) fn parse_agent_logs(
     home: &Path,
 ) -> (
     Vec<LiveLogEvent>,
@@ -861,7 +861,7 @@ fn parse_agent_logs_inner(
     (events, latest_by_session, turn_tokens_by_session)
 }
 
-fn parse_error_logs(home: &Path) -> (Vec<ErrorAlert>, HashMap<String, String>) {
+pub(crate) fn parse_error_logs(home: &Path) -> (Vec<ErrorAlert>, HashMap<String, String>) {
     let err_path = home.join("logs").join("errors.log");
     if let Some((len, ts)) = file_sig(&err_path) {
         if let Ok(guard) = ERROR_LOG_CACHE.lock() {
@@ -932,7 +932,7 @@ fn parse_error_logs_inner(err_path: &Path) -> (Vec<ErrorAlert>, HashMap<String, 
     (alerts, by_session)
 }
 
-fn read_cron_jobs(home: &Path) -> Vec<CronJobInfo> {
+pub(crate) fn read_cron_jobs(home: &Path) -> Vec<CronJobInfo> {
     let path = home.join("cron").join("jobs.json");
     let Ok(raw) = fs::read_to_string(&path) else {
         return Vec::new();
@@ -1045,7 +1045,7 @@ fn read_kanban_tasks_inner(conn: &Connection) -> Vec<KanbanTask> {
     tasks
 }
 
-fn extract_tool_from_tool_calls_json(raw: Option<&str>) -> Option<String> {
+pub(crate) fn extract_tool_from_tool_calls_json(raw: Option<&str>) -> Option<String> {
     let raw = raw?;
     let v = serde_json::from_str::<serde_json::Value>(raw).ok()?;
     let arr = v.as_array()?;
@@ -1058,7 +1058,7 @@ fn extract_tool_from_tool_calls_json(raw: Option<&str>) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-fn empty_system_stats() -> SystemStats {
+pub(crate) fn empty_system_stats() -> SystemStats {
     SystemStats {
         total_sessions: 0,
         total_messages: 0,
@@ -1220,12 +1220,12 @@ const PROJECT_PALETTE: [&str; 6] = [
     "#38bdf8", "#818cf8", "#10b981", "#f59e0b", "#ec4899", "#06b6d4",
 ];
 
-fn color_for_slug(slug: &str) -> String {
+pub(crate) fn color_for_slug(slug: &str) -> String {
     let hash: usize = slug.bytes().fold(0usize, |acc, b| acc.wrapping_add(b as usize));
     PROJECT_PALETTE[hash % PROJECT_PALETTE.len()].to_string()
 }
 
-fn read_projects(home: &Path) -> Vec<ProjectInfo> {
+pub(crate) fn read_projects(home: &Path) -> Vec<ProjectInfo> {
     let ppath = home.join("projects.db");
     with_cached_ro_conn(&PROJECTS_CONN, &ppath, |conn| {
         read_projects_inner(conn)
@@ -1285,7 +1285,7 @@ fn read_projects_inner(conn: &Connection) -> Vec<ProjectInfo> {
     out
 }
 
-fn infer_agent_project(
+pub(crate) fn infer_agent_project(
     projects: &[ProjectInfo],
     cwd: Option<&str>,
     display_name: Option<&str>,
@@ -1333,7 +1333,7 @@ static PREV_CPU_TIMES: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::
 /// kept across ticks). Reopened automatically when the file's (len, mtime)
 /// signature changes (rotation/replace) or the path changes.
 /// query_only + busy_timeout(100ms) preserved: never locks Hermes' DBs.
-fn open_readonly_conn(path: &Path) -> Option<Connection> {
+pub(crate) fn open_readonly_conn(path: &Path) -> Option<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags).ok()?;
     let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 100;");

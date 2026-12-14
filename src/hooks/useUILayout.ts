@@ -106,6 +106,7 @@ interface HotkeysOptions {
   boardOpen: boolean;
   launchOpen: boolean;
   terminalFocusAgentId: string | null;
+  onToggleReplay: () => void;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setBoardOpen: Dispatch<SetStateAction<boolean>>;
@@ -114,7 +115,7 @@ interface HotkeysOptions {
   setSelectedAgentId: Dispatch<SetStateAction<string | null>>;
 }
 
-/** Global keyboard shortcuts (Ctrl+K palette, F11, 1-5 camera, t/h/m, Esc). */
+/** Global keyboard shortcuts (Ctrl+K palette, F11, 1-5 camera, t/h/m/r, Esc). */
 export function useGlobalHotkeys({
   setSettings,
   onCameraPreset,
@@ -125,6 +126,7 @@ export function useGlobalHotkeys({
   boardOpen,
   launchOpen,
   terminalFocusAgentId,
+  onToggleReplay,
   setPaletteOpen,
   setSettingsOpen,
   setBoardOpen,
@@ -154,6 +156,15 @@ export function useGlobalHotkeys({
           target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
+        return;
+      }
+
+      // Replay 24h: ignored while a dialog owns the screen, same gate as Esc.
+      const modalOpen =
+        paletteOpen || settingsOpen || boardOpen || launchOpen || terminalFocusAgentId !== null;
+
+      if (e.key.toLowerCase() === 'r' && !modalOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        onToggleReplay();
         return;
       }
 
@@ -215,6 +226,7 @@ export function useGlobalHotkeys({
     boardOpen,
     launchOpen,
     terminalFocusAgentId,
+    onToggleReplay,
     setSettings,
     setPaletteOpen,
     setSettingsOpen,

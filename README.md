@@ -51,6 +51,12 @@
   <sub><em>Tabbed 3D Display, Audio/Voice Mixer, System Bridge & OS Notification Settings</em></sub>
 </div>
 
+<div align="center">
+  <img src="docs/media/replay-24h-en.png" alt="Replay 24h timeline rebuilding the office at 12:30" width="880" />
+  <br />
+  <sub><em>Replay 24h — drag the timeline to rebuild the office at any past minute (with shift digest)</em></sub>
+</div>
+
 ---
 
 <a id="english"></a>
@@ -71,6 +77,11 @@
 - **Live Wallboards & 2D Radar Minimap**
   - **In-Scene 3D Boards**: Interactive Telemetry Token Wallboard, Kanban 3D Board, and Cron Dispatch Station inside the 3D scene (`3`, `4`, `5` shortcuts or click directly in 3D).
   - **Toggleable 2D Radar Minimap (`M`)**: Real-time top-down radar showing workstation states, moving agents & pets, active camera FOV cone, and one-click spatial teleport.
+- **Replay 24h & Shift Digest**
+  - **Time-travel Scrubber (`R`)**: Drag the timeline under the HUD to rebuild the entire office — desks, roster, statuses, token counter, Kanban cards, cron state and error feed — exactly as it looked at any minute of the last 24 hours, reconstructed on demand from `state.db`, `kanban.db`, `cron/jobs.json` and the agent/error logs.
+  - **Playback `1×` / `8×` / `32×` + `LIVE`**: Play the day back at speed (or step the playhead with `←` / `→` = 5 min, `Shift + ←` / `→` = 1 min), then hit `LIVE` to snap back to the real feed. The 24h sparkline draws per-minute messages, tool calls, errors and active sessions with ticks for session start/end, cards done and cron runs.
+  - **Shift Digest**: Session count, tokens, cards completed, cron runs and errors for the replayed window. Notifications, audio, celebrations and camera auto-focus always stay on the live feed, so replaying never fires false alerts.
+  - **Bridge endpoints**: `GET /api/timeline?hours=24` and `GET /api/snapshot?at=<unix>` expose the same reconstruction to web/mobile clients; demo mode synthesises a full 24h timeline so the standalone web build replays too.
 - **Session Cockpit, Chat & Terminal Focus**
   - **Agent Roster & Search**: Filter by status (`All`, `Active`, `Idle / Done`), project workspace, or free-text search (`name`, `model`, `channel`).
   - **Interactive Session Chat (`Chat` tab)**: Continue any existing session or launch a new Hermes CLI run with file/image drag-and-drop & clipboard paste attachments, streamed Markdown tool outputs, and cancel support.
@@ -93,6 +104,7 @@
 | `Space` | Toggle camera auto-orbit |
 | `T` | Toggle Light / Dark theme (switches to Manual mode) |
 | `H` | Show / hide side HUD panels |
+| `R` | Toggle **Replay 24h** (time-travel scrubber for the last 24 hours) |
 | `M` | Show / hide 2D Radar Minimap |
 | `Ctrl + K` / `Cmd + K` | Open Command Palette |
 | `F11` | Toggle Fullscreen (Desktop & Web) |
@@ -110,19 +122,22 @@ hermes-office-3d (repo)
 │   │   │                             # TerminalFocusModal, CommandPaletteModal, Minimap2D, LaunchWorkModal
 │   │   └── three/                    # LabScene, LabEnvironment, OutdoorEnvironment,
 │   │                                 # WorkstationDesk, AgentCharacter, DataFlowBeams, LabPets
-│   ├── hooks/                        # useLiveTokenCounter
+│   ├── hooks/                        # useLiveTokenCounter, useSnapshotFeed, useReplayMode
 │   ├── types/                        # TypeScript interfaces matching Rust snapshots
 │   └── utils/                        # snapshotSource, hermesApi, notifications, soundEffects,
-│                                     # voiceLines, i18n, labLayout, screenTextures, settingsStorage
+│                                     # voiceLines, i18n, labLayout, screenTextures, settingsStorage,
+│                                     # replay (24h playback controller + demo timeline)
 ├── src-tauri/
 │   ├── src/
 │   │   ├── lib.rs                    # Tauri builder, tray menu, notification plugin, commands
 │   │   ├── hermes.rs                 # SQLite/JSONL/process readers & Hermes CLI runner
+│   │   ├── replay.rs                 # Point-in-time snapshot rebuild + 24h timeline/digest
 │   │   └── bridge.rs                 # HTTP/SSE telemetry & remote-control server (:4789)
 │   ├── capabilities/default.json     # Tauri v2 window & notification permissions
 │   └── tauri.conf.json               # App window, bundle & product config
 └── docs/
     ├── media/                        # Live captured screenshots & video previews
+    ├── replay-24h.md                 # Replay 24h data contract (Rust <-> frontend)
     └── preview-tailscale.md          # LAN / Tailscale & Android emulator guide
 ```
 
@@ -190,6 +205,11 @@ See [docs/preview-tailscale.md](docs/preview-tailscale.md) for Tailscale HTTPS s
 - **Bảng hiển thị 3D & Bản đồ Radar 2D**
   - **Bảng 3D trong phòng**: Bảng Token Telemetry, bảng Kanban 3D và trạm Cron Dispatch tương tác trực tiếp bằng chuột hoặc phím tắt.
   - **Minimap Radar 2D (`M`)**: Theo dõi vị trí nhân viên/pet đang di chuyển, góc nhìn camera hiện tại và click để nhảy góc camera tức thì.
+- **Xem lại 24h (Replay) & Digest ca làm việc**
+  - **Thanh thời gian tua lại (`R`)**: Kéo timeline ngay dưới HUD để dựng lại toàn bộ văn phòng — bàn làm việc, danh sách nhân viên, trạng thái, bộ đếm token, card Kanban, cron và danh sách lỗi — đúng như tại bất kỳ phút nào trong 24 giờ qua, dựng lại theo yêu cầu từ `state.db`, `kanban.db`, `cron/jobs.json` cùng log agent/error.
+  - **Phát lại `1×` / `8×` / `32×` + `LIVE`**: Phát lại cả ngày với tốc độ tùy chọn (hoặc nhảy từng mốc bằng `←` / `→` = 5 phút, `Shift + ←` / `→` = 1 phút), bấm `LIVE` để quay về dữ liệu trực tiếp. Biểu đồ 24h vẽ số message / tool call / lỗi / session hoạt động theo từng phút, kèm vạch mốc session bắt đầu–kết thúc, card xong và cron chạy.
+  - **Digest ca làm việc**: Số phiên, token, card hoàn thành, số lần cron chạy và số lỗi trong khoảng đang xem. Thông báo, âm thanh, hiệu ứng chúc mừng và camera tự focus luôn bám luồng trực tiếp nên xem lại không bao giờ bắn cảnh báo giả.
+  - **Endpoint Bridge**: `GET /api/timeline?hours=24` và `GET /api/snapshot?at=<unix>` cho phép bản web/điện thoại dựng lại y hệt; Demo Mode tự sinh timeline 24h nên bản web độc lập vẫn xem lại được.
 - **Quản lý phiên, Chat & Điều khiển từ xa**
   - **Danh sách nhân viên & Bộ lọc**: Lọc theo trạng thái (`Tất cả`, `Đang chạy`, `Chờ / Xong`), dự án hoặc tìm kiếm theo tên/model/kênh.
   - **Chat tiếp phiên làm việc (`Chat`)**: Nhắn tiếp vào session sẵn có hoặc khởi chạy agent mới, hỗ trợ kéo thả / dán file & ảnh, xem Markdown stream và nút dừng (`Stop`).
@@ -212,6 +232,7 @@ See [docs/preview-tailscale.md](docs/preview-tailscale.md) for Tailscale HTTPS s
 | `Space` | Bật / tắt tự động xoay camera |
 | `T` | Đổi giao diện Sáng / Tối |
 | `H` | Ẩn / hiện 2 bảng điều khiển bên |
+| `R` | Bật / tắt **Xem lại 24h** (tua lại văn phòng theo thời gian) |
 | `M` | Bật / tắt bản đồ Radar 2D |
 | `Ctrl + K` / `Cmd + K` | Mở bảng tìm kiếm nhanh (Command Palette) |
 | `F11` | Bật / tắt toàn màn hình |

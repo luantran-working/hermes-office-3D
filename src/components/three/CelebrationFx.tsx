@@ -1,3 +1,6 @@
+/* eslint-disable react-hooks/purity -- Particle velocities and colours are
+   randomised once per burst and only ever read inside useFrame; they never
+   reach render output, so the idempotency rule is a false positive here. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';

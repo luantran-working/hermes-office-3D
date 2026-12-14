@@ -1,4 +1,4 @@
-import type { LabSnapshot } from '../types/hermes';
+import type { LabSnapshot, LabTimeline } from '../types/hermes';
 import { advanceDemoSnapshot, buildDemoSnapshot } from './demoSnapshot';
 
 export type DataMode = 'tauri' | 'bridge' | 'demo';
@@ -143,6 +143,20 @@ export async function probeBridge(base: string): Promise<boolean> {
 
 export async function fetchBridgeSnapshot(base: string): Promise<LabSnapshot> {
   const res = await fetchWithTimeout(`${base}/api/snapshot`, 5000);
+  if (!res.ok) throw new Error(`bridge responded ${res.status}`);
+  return (await res.json()) as LabSnapshot;
+}
+
+/** Historical minute buckets + markers for the Replay 24h bar. */
+export async function fetchBridgeTimeline(base: string, hours = 24): Promise<LabTimeline> {
+  const res = await fetchWithTimeout(`${base}/api/timeline?hours=${hours}`, 8000);
+  if (!res.ok) throw new Error(`bridge responded ${res.status}`);
+  return (await res.json()) as LabTimeline;
+}
+
+/** Reconstructed snapshot at a unix second (`/api/snapshot?at=`). */
+export async function fetchBridgeSnapshotAt(base: string, at: number): Promise<LabSnapshot> {
+  const res = await fetchWithTimeout(`${base}/api/snapshot?at=${Math.round(at)}`, 8000);
   if (!res.ok) throw new Error(`bridge responded ${res.status}`);
   return (await res.json()) as LabSnapshot;
 }

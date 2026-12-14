@@ -16,6 +16,13 @@ import {
   GATEWAY_CORE_POS,
 } from '../../utils/labLayout';
 import { Language } from '../../utils/i18n';
+import {
+  cameraControlProps,
+  cameraTransitionStep,
+  detailBudget,
+  type CameraControlProps,
+} from '../../utils/cameraSettings';
+import type { BubbleDensitySetting, DetailLevelSetting } from '../../utils/settingsStorage';
 import { LabEnvironment } from './LabEnvironment';
 import { CelebrationFx, CelebrationTrigger } from './CelebrationFx';
 import { LabPets } from './LabPets';
@@ -53,6 +60,13 @@ interface LabSceneProps {
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
+  cameraRotateSpeed?: number;
+  cameraFocusSpeed?: number;
+  zoomSensitivity?: number;
+  pitchLimit?: number;
+  detailLevel?: DetailLevelSetting;
+  bubbleDensity?: BubbleDensitySetting;
+  showMonitors?: boolean;
   quality?: 'high' | 'balanced' | 'lite';
   celebration?: CelebrationTrigger | null;
 }
@@ -124,6 +138,8 @@ function CameraRig({
   followCam,
   livePositionsRef,
   autoRotate,
+  cameraControls,
+  focusSpeed,
   onActivityChange,
 }: {
   preset: CameraPreset;
@@ -132,6 +148,9 @@ function CameraRig({
   followCam: boolean;
   livePositionsRef: MutableRefObject<Map<string, THREE.Vector3>>;
   autoRotate: boolean;
+  cameraControls: CameraControlProps;
+  /** Settings → cameraFocusSpeed: how fast the fly-to transition completes. */
+  focusSpeed: number;
   onActivityChange?: (active: boolean) => void;
 }) {
   const { camera } = useThree();
@@ -194,7 +213,9 @@ function CameraRig({
         const dx = livePos.x - lastTrackedAgentPos.current.x;
         const dz = livePos.z - lastTrackedAgentPos.current.z;
         if (Math.abs(dx) + Math.abs(dz) > 0.002) {
-          const shift = Math.min(1, delta * 5.5);
+          // Follow-cam tracks the walking employee with the same user-tuned
+          // speed as the fly-to transition (cameraFocusSpeed).
+          const shift = cameraTransitionStep(focusSpeed, delta * 1.22);
           controlsRef.current.target.x += dx * shift;
           controlsRef.current.target.z += dz * shift;
           camera.position.x += dx * shift;
@@ -207,7 +228,7 @@ function CameraRig({
     }
 
     if (!transitioning.current) return;
-    const step = Math.min(1, delta * 4.5);
+    const step = cameraTransitionStep(focusSpeed, delta);
     camera.position.lerp(desiredPos.current, step);
     controlsRef.current.target.lerp(desiredTarget.current, step);
     controlsRef.current.update();
@@ -221,6 +242,36 @@ function CameraRig({
     }
   });
 
+  // Verification hook (same convention as `window.__rendererStats`): read the
+  // *live* OrbitControls values so a screenshot/console check can prove the
+  // Settings sliders reach the renderer instead of trusting prop plumbing.
+  useEffect(() => {
+    const w = window as unknown as {
+      __cameraDebug?: () => Record<string, number | boolean>;
+    };
+    w.__cameraDebug = () => {
+      const controls = controlsRef.current;
+      const target = controls?.target ?? new THREE.Vector3();
+      const dx = camera.position.x - target.x;
+      const dy = camera.position.y - target.y;
+      const dz = camera.position.z - target.z;
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      return {
+        autoRotate,
+        autoRotateSpeed: controls?.autoRotateSpeed ?? Number.NaN,
+        zoomSpeed: controls?.zoomSpeed ?? Number.NaN,
+        focusSpeed,
+        maxPolarAngleDeg: ((controls?.maxPolarAngle ?? Number.NaN) * 180) / Math.PI,
+        azimuthDeg: (Math.atan2(dx, dz) * 180) / Math.PI,
+        polarDeg: (Math.acos(distance > 0 ? dy / distance : 1) * 180) / Math.PI,
+        distance,
+      };
+    };
+    return () => {
+      delete w.__cameraDebug;
+    };
+  }, [autoRotate, focusSpeed, camera]);
+
   return (
     <OrbitControls
       ref={controlsRef}
@@ -228,10 +279,12 @@ function CameraRig({
       enableDamping
       dampingFactor={0.07}
       autoRotate={autoRotate}
-      autoRotateSpeed={0.65}
+      autoRotateSpeed={cameraControls.autoRotateSpeed}
+      zoomSpeed={cameraControls.zoomSpeed}
       minDistance={2.8}
       maxDistance={38}
-      maxPolarAngle={Math.PI / 2 - 0.04}
+      maxPolarAngle={cameraControls.maxPolarAngle}
+      minPolarAngle={cameraControls.minPolarAngle}
       onStart={() => {
         transitioning.current = false;
         onActivityChange?.(true);
@@ -271,6 +324,13 @@ export const LabScene = memo(function LabScene({
   autoRotate,
   hideIdle,
   cameraPreset,
+  cameraRotateSpeed,
+  cameraFocusSpeed,
+  zoomSensitivity,
+  pitchLimit,
+  detailLevel = 'high',
+  bubbleDensity = 'medium',
+  showMonitors = true,
   quality = 'high',
   celebration = null,
 }: LabSceneProps) {
@@ -281,7 +341,14 @@ export const LabScene = memo(function LabScene({
   const balanced = quality === 'balanced';
   // Drop to dpr=1 while the user orbits or the camera transitions (t_19c2a005)
   const [interacting, setInteracting] = useState(false);
-  const baseDpr = lite || balanced ? 1 : ([1, 1.5] as [number, number]);
+  // detailLevel (Settings → Bàn làm việc) buys shadow resolution + dpr headroom;
+  // lite/balanced graphics quality stays stricter when it is lower.
+  const detail = useMemo(() => detailBudget(detailLevel), [detailLevel]);
+  const baseDpr = useMemo<[number, number] | number>(() => {
+    if (lite || balanced) return 1;
+    return detail.dpr[1] >= 2 ? detail.dpr : [detail.dpr[0], Math.min(1.5, detail.dpr[1])];
+  }, [lite, balanced, detail]);
+  const shadowMapSize = lite ? 512 : detail.shadowMapSize;
   const visibleAgents = useMemo(() => {
     return snapshot.agents.filter((a) => {
       if (projectFilter && a.project_name !== projectFilter) return false;
@@ -324,6 +391,12 @@ export const LabScene = memo(function LabScene({
   const handleSelectById = useCallback((id: string) => onSelectAgent(id), [onSelectAgent]);
   const handleInspectById = useCallback((id: string) => onInspectTerminal(id), [onInspectTerminal]);
 
+  // Settings → OrbitControls props (clamping lives in the pure helper).
+  const cameraControls = useMemo(
+    () => cameraControlProps({ cameraRotateSpeed, zoomSensitivity, pitchLimit }),
+    [cameraRotateSpeed, zoomSensitivity, pitchLimit]
+  );
+
   const isDark = theme === 'dark';
   const bgColor = isDark ? '#040713' : '#93c5fd';
 
@@ -364,8 +437,8 @@ export const LabScene = memo(function LabScene({
         intensity={isDark ? 0.95 : 1.95}
         color={isDark ? '#93c5fd' : '#fffbeb'}
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={shadowMapSize}
+        shadow-mapSize-height={shadowMapSize}
         shadow-camera-near={1}
         shadow-camera-far={45}
         shadow-camera-left={-14}
@@ -401,6 +474,8 @@ export const LabScene = memo(function LabScene({
         followCam={followCam}
         livePositionsRef={livePositionsRef}
         autoRotate={autoRotate}
+        cameraControls={cameraControls}
+        focusSpeed={cameraFocusSpeed ?? 4.5}
         onActivityChange={setInteracting}
       />
 
@@ -442,6 +517,7 @@ export const LabScene = memo(function LabScene({
               selected={isSelected}
               theme={theme}
               lang={lang}
+              showMonitors={showMonitors}
               onSelect={handleSelectById}
               onDoubleClick={handleInspectById}
             />
@@ -451,6 +527,7 @@ export const LabScene = memo(function LabScene({
               parentPlacement={parentPlacement}
               selected={isSelected}
               showBubble={showAllBubbles}
+              bubbleDensity={bubbleDensity}
               lang={lang}
               restroomOccupiedRef={restroomOccupiedRef}
               livePositionsRef={livePositionsRef}

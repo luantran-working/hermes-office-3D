@@ -7,6 +7,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  History,
   KanbanSquare,
   Languages,
   Map,
@@ -20,6 +21,7 @@ import {
 import type { CameraPreset, ThemeMode } from '../../types/hermes';
 import type { Language, Translations } from '../../utils/i18n';
 import type { DataMode } from '../../utils/snapshotSource';
+import { formatClock } from '../../utils/replay';
 
 interface TopBarProps {
   tr: Translations;
@@ -29,6 +31,8 @@ interface TopBarProps {
   gatewayRunning: boolean;
   modeLabel: string;
   modeTitle: string;
+  /** Playhead when replay 24h owns the scene; null on the live feed. */
+  replayAt: number | null;
   liveTokens: number;
   tokensPerSec: number;
   isFlowing: boolean;
@@ -39,6 +43,7 @@ interface TopBarProps {
   effectiveTheme: ThemeMode;
   language: Language;
   showHudPanels: boolean;
+  replayActive: boolean;
   paletteOpen: boolean;
   settingsOpen: boolean;
   boardOpen: boolean;
@@ -47,6 +52,7 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onToggleLanguage: () => void;
   onToggleHud: () => void;
+  onToggleReplay: () => void;
   onOpenPalette: () => void;
   onOpenBoard: () => void;
   onOpenSettings: () => void;
@@ -60,6 +66,7 @@ export const TopBar = memo(function TopBar({
   gatewayRunning,
   modeLabel,
   modeTitle,
+  replayAt,
   liveTokens,
   tokensPerSec,
   isFlowing,
@@ -70,6 +77,7 @@ export const TopBar = memo(function TopBar({
   effectiveTheme,
   language,
   showHudPanels,
+  replayActive,
   paletteOpen,
   settingsOpen,
   boardOpen,
@@ -78,6 +86,7 @@ export const TopBar = memo(function TopBar({
   onToggleTheme,
   onToggleLanguage,
   onToggleHud,
+  onToggleReplay,
   onOpenPalette,
   onOpenBoard,
   onOpenSettings,
@@ -98,6 +107,7 @@ export const TopBar = memo(function TopBar({
           className="pill"
           title={modeTitle}
           style={{
+            opacity: replayAt !== null ? 0.55 : 1,
             color: !desktopRuntime
               ? dataMode === 'bridge'
                 ? '#0ea5e9'
@@ -128,6 +138,17 @@ export const TopBar = memo(function TopBar({
           />
           {modeLabel}
         </span>
+
+        {replayAt !== null && (
+          <span
+            className="pill mono"
+            style={{ color: '#a78bfa', borderColor: 'rgba(167,139,250,0.5)', background: 'rgba(129,140,248,0.14)' }}
+            title={tr.replayOpenTip}
+          >
+            <History size={11} />
+            {tr.replayStamp(formatClock(replayAt))}
+          </span>
+        )}
 
         <button
           type="button"
@@ -271,6 +292,17 @@ export const TopBar = memo(function TopBar({
           aria-label={tr.boardTitle}
         >
           <KanbanSquare size={13} />
+        </button>
+
+        <button
+          type="button"
+          className={`icon-btn ${replayActive ? 'active' : ''}`}
+          onClick={onToggleReplay}
+          title={tr.replayOpenTip}
+          aria-label={tr.replayOpenTip}
+          aria-pressed={replayActive}
+        >
+          <History size={13} />
         </button>
 
         <button

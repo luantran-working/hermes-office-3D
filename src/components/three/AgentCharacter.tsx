@@ -23,6 +23,8 @@ import {
   getChannelPalette,
   getStatusMeta,
 } from '../../utils/labLayout';
+import { shouldShowBubble } from '../../utils/cameraSettings';
+import type { BubbleDensitySetting } from '../../utils/settingsStorage';
 
 interface AgentCharacterProps {
   agent: AgentNode;
@@ -30,6 +32,8 @@ interface AgentCharacterProps {
   parentPlacement?: DeskPlacement | null;
   selected: boolean;
   showBubble: boolean;
+  /** Settings → bubbleDensity: how chatty the automatic bubbles are. */
+  bubbleDensity?: BubbleDensitySetting;
   lang: Language;
   restroomOccupiedRef?: MutableRefObject<boolean>;
   livePositionsRef?: MutableRefObject<Map<string, THREE.Vector3>>;
@@ -134,6 +138,7 @@ export const AgentCharacter = memo(function AgentCharacter({
   placement,
   selected,
   showBubble,
+  bubbleDensity = 'medium',
   lang,
   restroomOccupiedRef,
   livePositionsRef,
@@ -686,7 +691,19 @@ export const AgentCharacter = memo(function AgentCharacter({
               : agent.current_thought || bubbleStatusText
         }
         accent={breakActivity !== 'none' ? '#10b981' : statusMeta.color}
-        visible={!selected && (showBubble || isActive || breakActivity !== 'none')}
+        visible={
+          !selected &&
+          shouldShowBubble(
+            bubbleDensity,
+            {
+              active: isActive,
+              hasError: agent.has_error,
+              hasThought: Boolean(agent.current_thought),
+              onBreak: breakActivity !== 'none',
+            },
+            showBubble
+          )
+        }
       />
       {selected && (
         <Html

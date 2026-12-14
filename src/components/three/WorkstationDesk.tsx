@@ -23,6 +23,8 @@ interface WorkstationDeskProps {
   selected: boolean;
   theme: ThemeMode;
   lang: Language;
+  /** Settings → showMonitors: draw the dual-monitor setup on this desk. */
+  showMonitors?: boolean;
   onSelect: (id: string) => void;
   onDoubleClick?: (id: string) => void;
 }
@@ -230,6 +232,7 @@ export const WorkstationDesk = memo(function WorkstationDesk({
   selected,
   theme,
   lang,
+  showMonitors = true,
   onSelect,
   onDoubleClick,
 }: WorkstationDeskProps) {
@@ -434,7 +437,8 @@ export const WorkstationDesk = memo(function WorkstationDesk({
       </group>
 
       {/* Dual Monitor Setup — mount arms, bezels, webcam body merged static;
-          screens + power/webcam LEDs live */}
+          screens + power/webcam LEDs live. Hidden by Settings → showMonitors. */}
+      {showMonitors && (
       <group position={[0, 0.77, -0.26]}>
         {/* Main Code / Reasoning Screen + Top Webcam */}
         <group position={[-0.22, 0.35, 0.03]} rotation={[0, 0.1, 0]}>
@@ -473,6 +477,7 @@ export const WorkstationDesk = memo(function WorkstationDesk({
           </mesh>
         </group>
       </group>
+      )}
 
       {/* Desk Lamp Head (base + arm merged static) */}
       <mesh position={[0.71, 1.11, -0.18]} rotation={[0, 0, 0.35]}

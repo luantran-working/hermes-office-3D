@@ -4,6 +4,8 @@
 //! Endpoints:
 //!   GET  /api/health                  -> {"ok":true,"version":"...","auth_required":bool,"remote_control":true}
 //!   GET  /api/snapshot                -> LabSnapshot JSON
+//!   GET  /api/snapshot?at=<unix>      -> LabSnapshot rebuilt as of `at` (replay)
+//!   GET  /api/timeline?hours=24       -> LabTimeline JSON (per-minute replay data)
 //!   GET  /api/stream                  -> SSE stream of LabSnapshot JSON
 //!   GET  /api/chat/history?session_id=
 //!   GET  /api/chat/events?run_id=&since=
@@ -13,12 +15,12 @@
 //!   GET  /api/process/log?session_id=
 //!   POST /api/process/kill
 //!   POST /api/kanban/create           -> {"id": "..."}
- //!   POST /api/kanban/status
- //!   POST /api/kanban/delete
+//!   POST /api/kanban/status
+//!   POST /api/kanban/delete
 //!   GET  /api/kanban/boards            -> KanbanBoardSummary[] JSON (read-only)
- //!   POST /api/cron/run
- //!   POST /api/cron/toggle
- //!   POST /api/max_desks
+//!   POST /api/cron/run
+//!   POST /api/cron/toggle
+//!   POST /api/max_desks
 
 use crate::hermes::{
     cancel_chat_run, collect_snapshot, create_kanban_task_entry, delete_kanban_task_entry,
@@ -344,6 +346,18 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
             write_json_ok(&mut stream, &payload);
         }
         "/api/snapshot" | "/snapshot" => {
+            // `?at=` switches to replay: the snapshot is rebuilt as of that
+            // unix timestamp instead of served from the live cache. A missing
+            // or unparsable `at` keeps the live behaviour untouched.
+            let replay_at = parse_query_param(&req.target, "at")
+                .and_then(|raw| raw.trim().parse::<f64>().ok())
+                .filter(|at| at.is_finite());
+            if let Some(at) = replay_at {
+                let max = state.max_desks.load(Ordering::Relaxed);
+                let value = crate::replay::lab_snapshot_at_json(at, Some(max));
+                write_json_ok(&mut stream, &value);
+                return;
+            }
             // Serve the shared cache — no fs/SQLite rescan per request.
             // Cold-start race (empty cache) falls back to one direct collect.
             let body = state.snapshot_cache.snapshot_json();
@@ -353,6 +367,14 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
             } else {
                 let _ = write_raw(&mut stream, "200 OK", "application/json", &body);
             }
+        }
+        "/api/timeline" | "/timeline" => {
+            // A bad or absent `hours` falls back to the 24h default instead of
+            // an error: the sparkline must always render.
+            let hours = parse_query_param(&req.target, "hours")
+                .and_then(|raw| raw.trim().parse::<f64>().ok())
+                .filter(|h| h.is_finite());
+            write_json_ok(&mut stream, &crate::replay::get_lab_timeline(hours));
         }
         "/api/stream" | "/stream" => stream_events(stream, state.snapshot_cache),
         "/api/chat/history" => {
@@ -563,6 +585,7 @@ fn handle_connection(mut stream: TcpStream, state: BridgeState) {
                 "endpoints": [
                     "/api/health",
                     "/api/snapshot",
+                    "/api/timeline",
                     "/api/stream",
                     "/api/chat/history",
                     "/api/chat/send",

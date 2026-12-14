@@ -185,6 +185,74 @@ export interface LabSnapshot {
 export type CameraPreset = 'overview' | 'top' | 'core' | 'telemetry' | 'cron' | 'kanban' | 'focus';
 export type ThemeMode = 'dark' | 'light';
 
+/* ---------------------------------------------------------------------------
+   Replay 24h (docs/replay-24h.md) — snake_case mirrors the Rust structs in
+   src-tauri/src/replay.rs so both sides read the same JSON.
+--------------------------------------------------------------------------- */
+
+export type ReplayMarkerKind =
+  | 'session_start'
+  | 'session_end'
+  | 'card_done'
+  | 'card_started'
+  | 'cron_run'
+  | 'error';
+
+export interface ReplayMinute {
+  /** Unix seconds, top of the minute. */
+  ts: number;
+  messages: number;
+  tool_calls: number;
+  errors: number;
+  active_sessions: number;
+  /** Estimated token delta inside this minute. */
+  tokens: number;
+}
+
+export interface ReplayMarker {
+  ts: number;
+  kind: ReplayMarkerKind | string;
+  label: string;
+  session_id: string | null;
+}
+
+export interface ReplaySessionSpan {
+  id: string;
+  name: string;
+  model: string;
+  project_name: string | null;
+  started_at: number;
+  last_activity_at: number;
+  ended_at: number | null;
+  messages: number;
+  tool_calls: number;
+  tokens: number;
+}
+
+export interface ReplayDigest {
+  sessions: number;
+  /** Minutes that actually carried activity. */
+  active_minutes: number;
+  messages: number;
+  tool_calls: number;
+  tokens: number;
+  cards_done: number;
+  cron_runs: number;
+  errors: number;
+  busiest_minute_ts: number;
+}
+
+export interface LabTimeline {
+  from_ts: number;
+  to_ts: number;
+  /** One entry per minute across [from_ts, to_ts]; empty minutes are zeros. */
+  minutes: ReplayMinute[];
+  /** Capped at ~400 markers, newest kept. */
+  markers: ReplayMarker[];
+  sessions: ReplaySessionSpan[];
+  digest: ReplayDigest;
+}
+
 export interface ChatMessageItem {
   id: number;
   role: 'user' | 'assistant' | 'tool' | string;

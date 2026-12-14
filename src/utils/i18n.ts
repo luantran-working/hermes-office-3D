@@ -47,6 +47,30 @@ export interface Translations {
   autoFocusErrors: string;
   autoFocusTasks: string;
   settingGraphicsQuality: string;
+  settingGroupsLabel: string;
+  settingGroupScene: string;
+  settingGroupSceneShort: string;
+  settingGroupCamera: string;
+  settingGroupWorkstations: string;
+  settingGroupWorkstationsShort: string;
+  settingGroupHud: string;
+  settingGroupHudShort: string;
+  settingGroupEffects: string;
+  settingCameraRotateSpeed: string;
+  settingCameraFocusSpeed: string;
+  settingZoomSensitivity: string;
+  settingPitchLimit: string;
+  settingAutoFocusEnabled: string;
+  settingAutoFocusDelay: string;
+  settingBubbleDensity: string;
+  settingDetailLevel: string;
+  settingShowMonitors: string;
+  settingShowHudPanels: string;
+  settingHudFontScale: string;
+  settingGlassOpacity: string;
+  levelLow: string;
+  levelMedium: string;
+  levelHigh: string;
   qualityAuto: string;
   qualityHigh: string;
   qualityBalanced: string;
@@ -62,6 +86,8 @@ export interface Translations {
   settingVoiceRate: string;
   voiceMissingWarning: string;
   closeDialog: string;
+  /** Accessible name for the bridge token fields (placeholder is not a label). */
+  bridgeTokenLabel: string;
   bridgeLive: string;
   bridgePoll: string;
   bridgeLost: string;
@@ -259,6 +285,24 @@ export interface Translations {
   screenLiveMetrics: string;
   screenAlertMetrics: string;
   screenRecentFlow: string;
+
+  // Replay 24h
+  replayStamp: (time: string) => string;
+  replayScrubber: string;
+  replayAtTime: (time: string) => string;
+  replayPlay: string;
+  replayPause: string;
+  replaySpeedLabel: string;
+  replaySpeedTip: (speed: number) => string;
+  replayLive: string;
+  replayLiveTip: string;
+  replayOpenTip: string;
+  replayUnavailable: string;
+  replayDigestSessions: string;
+  replayDigestTokens: string;
+  replayDigestCards: string;
+  replayDigestCron: string;
+  replayDigestErrors: string;
 }
 
 const EN: Translations = {
@@ -307,6 +351,30 @@ const EN: Translations = {
   autoFocusErrors: 'Errors',
   autoFocusTasks: 'Tasks',
   settingGraphicsQuality: '3D Quality',
+  settingGroupsLabel: '3D display groups',
+  settingGroupScene: 'Scene & Environment',
+  settingGroupSceneShort: 'Scene',
+  settingGroupCamera: 'Camera',
+  settingGroupWorkstations: 'Workstations',
+  settingGroupWorkstationsShort: 'Desks',
+  settingGroupHud: 'HUD & Overlays',
+  settingGroupHudShort: 'HUD',
+  settingGroupEffects: 'Effects',
+  settingCameraRotateSpeed: 'Auto-Rotate Speed',
+  settingCameraFocusSpeed: 'Fly-To Speed (focus agent)',
+  settingZoomSensitivity: 'Zoom Sensitivity',
+  settingPitchLimit: 'Max Downward Tilt',
+  settingAutoFocusEnabled: 'Auto-Focus Camera',
+  settingAutoFocusDelay: 'Auto-Focus Delay',
+  settingBubbleDensity: 'Speech Bubble Density',
+  settingDetailLevel: 'Detail Level',
+  settingShowMonitors: 'Show Desk Monitors',
+  settingShowHudPanels: 'Show HUD Panels',
+  settingHudFontScale: 'HUD Text Size',
+  settingGlassOpacity: 'Glass Panel Opacity',
+  levelLow: 'Low',
+  levelMedium: 'Medium',
+  levelHigh: 'High',
   qualityAuto: 'Auto',
   qualityHigh: 'High',
   qualityBalanced: 'Mid',
@@ -323,6 +391,7 @@ const EN: Translations = {
   voiceMissingWarning:
     'No Vietnamese voice is installed. Add one in Windows Settings → Time & Language → Speech, then reopen the app.',
   closeDialog: 'Close',
+  bridgeTokenLabel: 'Bridge access token',
   bridgeLive: 'BRIDGE LIVE',
   bridgePoll: 'BRIDGE · POLL',
   bridgeLost: 'BRIDGE · LOST',
@@ -495,7 +564,7 @@ const EN: Translations = {
   statCron: 'Cron',
   statTools: 'Tools',
   statTotalTokens: 'Total Tokens',
-  shortcutsHint: 'Keys: 1-5 Views · B Boards · T Theme · Space Orbit · H HUD · F11 Fullscreen · Esc Reset',
+  shortcutsHint: 'Keys: 1-5 Views · B Boards · R Replay · T Theme · Space Orbit · H HUD · F11 Fullscreen · Esc Reset',
 
   boardTelemetryTitle: 'HERMES OFFICE 3D // TOKEN & AGENT TELEMETRY (LIVE DB)',
   boardSystemTokens: 'TOTAL SYSTEM TOKENS (IN + OUT)',
@@ -513,6 +582,23 @@ const EN: Translations = {
   screenLiveMetrics: 'LIVE METRICS',
   screenAlertMetrics: 'ALERT METRICS',
   screenRecentFlow: 'RECENT FLOW',
+
+  replayStamp: (time) => `REPLAY ${time}`,
+  replayScrubber: 'Replay timeline — drag, or use ← → to move 5 minutes',
+  replayAtTime: (time) => `At ${time}`,
+  replayPlay: 'Play replay',
+  replayPause: 'Pause replay',
+  replaySpeedLabel: 'Replay speed',
+  replaySpeedTip: (speed) => `Play back at ${speed}× speed`,
+  replayLive: 'LIVE',
+  replayLiveTip: 'Leave replay and return to the live feed',
+  replayOpenTip: 'Replay the last 24 hours (R)',
+  replayUnavailable: 'Could not load the 24h history — still on the live feed.',
+  replayDigestSessions: 'Sessions',
+  replayDigestTokens: 'Tokens',
+  replayDigestCards: 'Cards done',
+  replayDigestCron: 'Cron',
+  replayDigestErrors: 'Errors',
 };
 
 const VI: Translations = {
@@ -561,6 +647,30 @@ const VI: Translations = {
   autoFocusErrors: 'Chỉ lỗi',
   autoFocusTasks: 'Việc mới',
   settingGraphicsQuality: 'Chất lượng đồ họa 3D',
+  settingGroupsLabel: 'Nhóm cài đặt hiển thị 3D',
+  settingGroupScene: 'Cảnh & Môi trường',
+  settingGroupSceneShort: 'Cảnh',
+  settingGroupCamera: 'Camera',
+  settingGroupWorkstations: 'Bàn làm việc',
+  settingGroupWorkstationsShort: 'Bàn',
+  settingGroupHud: 'HUD & Lớp phủ',
+  settingGroupHudShort: 'HUD',
+  settingGroupEffects: 'Hiệu ứng',
+  settingCameraRotateSpeed: 'Tốc độ quay camera',
+  settingCameraFocusSpeed: 'Tốc độ bay khi focus agent',
+  settingZoomSensitivity: 'Độ nhạy thu phóng',
+  settingPitchLimit: 'Giới hạn góc nghiêng',
+  settingAutoFocusEnabled: 'Tự động focus camera',
+  settingAutoFocusDelay: 'Độ trễ tự focus',
+  settingBubbleDensity: 'Mật độ bong bóng thoại',
+  settingDetailLevel: 'Mức chi tiết',
+  settingShowMonitors: 'Hiện monitor trên bàn',
+  settingShowHudPanels: 'Hiện panel HUD',
+  settingHudFontScale: 'Cỡ chữ HUD',
+  settingGlassOpacity: 'Độ đục nền kính',
+  levelLow: 'Thấp',
+  levelMedium: 'Vừa',
+  levelHigh: 'Cao',
   qualityAuto: 'Tự động',
   qualityHigh: 'Cao',
   qualityBalanced: 'Vừa',
@@ -577,6 +687,7 @@ const VI: Translations = {
   voiceMissingWarning:
     'Máy chưa cài giọng tiếng Việt. Vào Settings → Time & Language → Speech (Windows) để thêm, rồi mở lại ứng dụng.',
   closeDialog: 'Đóng',
+  bridgeTokenLabel: 'Mã truy cập Bridge',
   bridgeLive: 'BRIDGE · TRỰC TIẾP',
   bridgePoll: 'BRIDGE · ĐANG HỎI',
   bridgeLost: 'BRIDGE · MẤT KẾT NỐI',
@@ -749,7 +860,7 @@ const VI: Translations = {
   statCron: 'Cron',
   statTools: 'Tool calls',
   statTotalTokens: 'Tổng Tokens',
-  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · B Board · T Sáng/Tối · Space Tự xoay · H HUD · F11 Toàn màn hình · Esc Thoát',
+  shortcutsHint: 'Phím tắt: 1-5 Góc nhìn · B Board · R Xem lại · T Sáng/Tối · Space Tự xoay · H HUD · F11 Toàn màn hình · Esc Thoát',
 
   boardTelemetryTitle: 'HERMES OFFICE 3D // TOKEN & AGENT TELEMETRY (LIVE DB)',
   boardSystemTokens: 'TỔNG TOKENS TOÀN HỆ THỐNG (IN + OUT)',
@@ -767,6 +878,23 @@ const VI: Translations = {
   screenLiveMetrics: 'CHỈ SỐ LIVE',
   screenAlertMetrics: 'CẢNH BÁO LỖI',
   screenRecentFlow: 'LUỒNG GẦN NHẤT',
+
+  replayStamp: (time) => `XEM LẠI ${time}`,
+  replayScrubber: 'Dòng thời gian xem lại — kéo chuột hoặc dùng ← → để nhảy 5 phút',
+  replayAtTime: (time) => `Lúc ${time}`,
+  replayPlay: 'Phát lại',
+  replayPause: 'Tạm dừng',
+  replaySpeedLabel: 'Tốc độ phát lại',
+  replaySpeedTip: (speed) => `Phát lại nhanh gấp ${speed} lần`,
+  replayLive: 'LIVE',
+  replayLiveTip: 'Thoát xem lại, quay về dữ liệu trực tiếp',
+  replayOpenTip: 'Xem lại 24 giờ qua (R)',
+  replayUnavailable: 'Chưa tải được dữ liệu 24 giờ qua — vẫn đang ở luồng trực tiếp.',
+  replayDigestSessions: 'Phiên',
+  replayDigestTokens: 'Token',
+  replayDigestCards: 'Card xong',
+  replayDigestCron: 'Cron',
+  replayDigestErrors: 'Lỗi',
 };
 
 export function getTranslations(lang: Language): Translations {

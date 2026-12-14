@@ -8,6 +8,10 @@ export type WeatherEffectSetting = 'clear' | 'rain';
 export type BeamStyleSetting = 'laser' | 'neon' | 'off';
 /** When the camera should jump to an employee on its own. */
 export type AutoFocusAgentSetting = 'off' | 'errors' | 'tasks';
+/** How much geometry/detail the 3D scene may spend per desk. */
+export type DetailLevelSetting = 'low' | 'medium' | 'high';
+/** How chatty the automatic 3D speech bubbles are. */
+export type BubbleDensitySetting = 'low' | 'medium' | 'high';
 
 export interface LabSettings {
   language: Language;
@@ -42,6 +46,26 @@ export interface LabSettings {
   ambientSoundEnabled: boolean;
   ambientVolume: number;
   autoRotate: boolean;
+  /** OrbitControls autoRotateSpeed (0.1 slow … 3 fast). */
+  cameraRotateSpeed: number;
+  /** Camera fly-to gain when a preset/agent is focused (1 glide … 12 snap). */
+  cameraFocusSpeed: number;
+  /** OrbitControls zoomSpeed multiplier (0.2 fine … 2 twitchy). */
+  zoomSensitivity: number;
+  /** Maximum downward tilt in degrees (30 … 89). */
+  pitchLimit: number;
+  /** Spacing between two automatic camera jumps, ms. */
+  autoFocusDelayMs: number;
+  /** Master switch for automatic camera jumps. */
+  autoFocusEnabled: boolean;
+  /** Chatter level of the automatic 3D speech bubbles. */
+  bubbleDensity: BubbleDensitySetting;
+  /** Shadow-map / dpr budget for the 3D scene. */
+  detailLevel: DetailLevelSetting;
+  /** Draw the dual-monitor setup on every desk. */
+  showMonitors: boolean;
+  hudFontScale: number;
+  glassOpacity: number;
   hideIdle: boolean;
   fullscreen: boolean;
   celebrationEnabled: boolean;
@@ -86,6 +110,17 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   ambientSoundEnabled: false,
   ambientVolume: 30,
   autoRotate: false,
+  cameraRotateSpeed: 0.65,
+  cameraFocusSpeed: 4.5,
+  zoomSensitivity: 1,
+  pitchLimit: 80,
+  autoFocusDelayMs: 3000,
+  autoFocusEnabled: true,
+  bubbleDensity: 'medium',
+  detailLevel: 'high',
+  showMonitors: true,
+  hudFontScale: 1,
+  glassOpacity: 100,
   hideIdle: false,
   fullscreen: false,
   celebrationEnabled: true,
@@ -105,6 +140,12 @@ export function loadLabSettings(): LabSettings {
       window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return DEFAULT_LAB_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<LabSettings>;
+    // Settings saved before the 3D tab was split used interim key names; read
+    // them forward so an existing install keeps its camera tuning.
+    const legacy = parsed as Partial<LabSettings> & {
+      cameraZoomSpeed?: unknown;
+      cameraPitchLimit?: unknown;
+    };
     migrateLegacyStorage(raw);
     return {
       language: parsed.language === 'vi' ? 'vi' : 'en',
@@ -198,6 +239,69 @@ export function loadLabSettings(): LabSettings {
         typeof parsed.autoRotate === 'boolean'
           ? parsed.autoRotate
           : DEFAULT_LAB_SETTINGS.autoRotate,
+      cameraRotateSpeed: clampNum(
+        parsed.cameraRotateSpeed,
+        0.1,
+        3,
+        DEFAULT_LAB_SETTINGS.cameraRotateSpeed,
+        false
+      ),
+      cameraFocusSpeed: clampNum(
+        parsed.cameraFocusSpeed,
+        1,
+        12,
+        DEFAULT_LAB_SETTINGS.cameraFocusSpeed,
+        false
+      ),
+      zoomSensitivity: clampNum(
+        // `cameraZoomSpeed` was the interim key before the 3D tab was split (t_067b7f59).
+        parsed.zoomSensitivity ?? legacy.cameraZoomSpeed,
+        0.2,
+        2,
+        DEFAULT_LAB_SETTINGS.zoomSensitivity,
+        false
+      ),
+      pitchLimit: clampNum(
+        parsed.pitchLimit ?? legacy.cameraPitchLimit,
+        30,
+        89,
+        DEFAULT_LAB_SETTINGS.pitchLimit
+      ),
+      autoFocusDelayMs: clampNum(
+        parsed.autoFocusDelayMs,
+        1000,
+        15000,
+        DEFAULT_LAB_SETTINGS.autoFocusDelayMs
+      ),
+      autoFocusEnabled:
+        typeof parsed.autoFocusEnabled === 'boolean'
+          ? parsed.autoFocusEnabled
+          : DEFAULT_LAB_SETTINGS.autoFocusEnabled,
+      bubbleDensity:
+        parsed.bubbleDensity === 'low' || parsed.bubbleDensity === 'high'
+          ? parsed.bubbleDensity
+          : 'medium',
+      detailLevel:
+        parsed.detailLevel === 'low' || parsed.detailLevel === 'medium'
+          ? parsed.detailLevel
+          : 'high',
+      showMonitors:
+        typeof parsed.showMonitors === 'boolean'
+          ? parsed.showMonitors
+          : DEFAULT_LAB_SETTINGS.showMonitors,
+      hudFontScale: clampNum(
+        parsed.hudFontScale,
+        0.85,
+        1.25,
+        DEFAULT_LAB_SETTINGS.hudFontScale,
+        false
+      ),
+      glassOpacity: clampNum(
+        parsed.glassOpacity,
+        30,
+        100,
+        DEFAULT_LAB_SETTINGS.glassOpacity
+      ),
       hideIdle:
         typeof parsed.hideIdle === 'boolean'
           ? parsed.hideIdle

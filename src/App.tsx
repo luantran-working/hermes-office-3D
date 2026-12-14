@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import * as THREE from 'three';
 import { MessageSquare, Users } from 'lucide-react';
@@ -9,6 +9,7 @@ import { ChatLaunchRequest } from './components/hud/SessionChatPanel';
 import { Minimap2D } from './components/hud/Minimap2D';
 import { TopBar } from './components/hud/TopBar';
 import { BottomBar } from './components/hud/BottomBar';
+import { ReplayBar } from './components/hud/ReplayBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LabScene } from './components/three/LabScene';
 import { LabModals } from './components/hud/LabModals';
@@ -16,6 +17,7 @@ import { ToastBubble } from './components/hud/ToastBubble';
 import { SceneHealthOverlay } from './components/hud/SceneHealthOverlay';
 import { PerfOverlay } from './components/hud/PerfOverlay';
 import { getTranslations } from './utils/i18n';
+import { hudStyleVars } from './utils/cameraSettings';
 import { describeBridgeBase, isTauriEnv } from './utils/snapshotSource';
 import { useLabSettings } from './hooks/useLabSettings';
 import { useVoiceAnnouncer } from './hooks/useVoiceAnnouncer';
@@ -28,6 +30,7 @@ import { useThemeClock } from './hooks/useThemeClock';
 import { useUpdatePrompt } from './hooks/useUpdatePrompt';
 import { useFullscreen, useGlobalHotkeys, useViewport } from './hooks/useUILayout';
 import { useAutoFocusAgent } from './hooks/useAutoFocusAgent';
+import { useReplayMode } from './hooks/useReplayMode';
 import {
   useLabCallbacks,
   type MobileSheetTab,
@@ -75,7 +78,7 @@ export function App() {
   const tr = getTranslations(settings.language);
 
   const {
-    snapshot,
+    snapshot: liveSnapshot,
     dataMode,
     feedStatus,
     bridgeBase,
@@ -88,6 +91,24 @@ export function App() {
     refresh,
     applyBridge,
   } = useSnapshotFeed({ desktopRuntime, maxDesks: settings.maxDesks, onError: showToast });
+
+  // Replay 24h owns the HUD + 3D scene; notifications/audio stay on the live feed.
+  const handleReplayUnavailable = useCallback(
+    () => showToast(tr.replayUnavailable),
+    [showToast, tr]
+  );
+  const replay = useReplayMode({
+    desktopRuntime,
+    dataMode,
+    maxDesks: settings.maxDesks,
+    onUnavailable: handleReplayUnavailable,
+  });
+  const snapshot = replay.active && replay.snapshot ? replay.snapshot : liveSnapshot;
+  const { active: replayActive, open: openReplay, close: closeReplay } = replay;
+  const toggleReplay = useCallback(() => {
+    if (replayActive) closeReplay();
+    else openReplay();
+  }, [replayActive, closeReplay, openReplay]);
 
   const commandsAvailable = dataMode === 'tauri' || dataMode === 'bridge';
   // Perf overlay (t_34dd1855): Settings toggle or `?perf=1`; dev only, never default on.
@@ -142,21 +163,41 @@ export function App() {
       snapshot.stats.in_flight_tokens,
     [snapshot.stats]
   );
+  const liveSystemTotalTokens = useMemo(
+    () =>
+      liveSnapshot.stats.total_input_tokens +
+      liveSnapshot.stats.total_output_tokens +
+      liveSnapshot.stats.in_flight_tokens,
+    [liveSnapshot.stats]
+  );
+  const liveActiveCount = useMemo(
+    () =>
+      liveSnapshot.agents.filter(
+        (a) => a.status === 'thinking' || a.status === 'tool_use' || a.status === 'working'
+      ).length,
+    [liveSnapshot.agents]
+  );
   // Raw total goes to leaf <TokenCounter/>s (TopBar/BottomBar animate locally);
   // the hook here only derives tokensPerSec/isFlowing at snapshot cadence.
-  const { tokensPerSec, isFlowing } = useLiveTokenCounter(systemTotalTokens, { animate: false });
-  const hasActiveFlow = useMemo(
-    () => isFlowing || snapshot.flows.some((f) => f.active),
-    [isFlowing, snapshot.flows]
+  const { tokensPerSec: liveTokensPerSec, isFlowing: liveIsFlowing } = useLiveTokenCounter(
+    liveSystemTotalTokens,
+    { animate: false }
   );
+  const liveHasActiveFlow = useMemo(
+    () => liveIsFlowing || liveSnapshot.flows.some((f) => f.active),
+    [liveIsFlowing, liveSnapshot.flows]
+  );
+  // The replay clock sits in the past, so no live throughput is shown while it runs.
+  const tokensPerSec = replay.active ? 0 : liveTokensPerSec;
+  const isFlowing = replay.active ? false : liveIsFlowing;
 
   // ---- Audio, voice, notifications -------------------------------------
   const { typingVol, dataFlowVol, alertVol, voiceVol } = useLabAudio({
     settings,
     effectiveTheme,
-    activeCount,
-    isFlowing,
-    hasActiveFlow: hasActiveFlow,
+    activeCount: liveActiveCount,
+    isFlowing: liveIsFlowing,
+    hasActiveFlow: liveHasActiveFlow,
   });
 
   const { availableVoices, sayVoice } = useVoiceAnnouncer(settings, setSettings, voiceVol);
@@ -169,26 +210,28 @@ export function App() {
   });
 
   useLabNotifications({
-    snapshot,
+    snapshot: liveSnapshot,
     soundEnabled: settings.soundEnabled,
     alertVol,
     sayVoice,
     sendDesktopNotification,
   });
 
-  const { celebration } = useCelebration(snapshot, {
+  const { celebration } = useCelebration(liveSnapshot, {
     enabled: settings.celebrationEnabled,
     volume: alertVol,
   });
 
   // Auto-focus the camera on an employee that starts a task or errors out.
   useAutoFocusAgent({
-    mode: settings.autoFocusAgent,
-    agents: snapshot.agents,
+    // `autoFocusEnabled` is the master switch; the mode picks what to chase.
+    mode: replay.active || !settings.autoFocusEnabled ? 'off' : settings.autoFocusAgent,
+    agents: liveSnapshot.agents,
     selectedAgentId,
     cameraPreset,
     setSelectedAgentId,
     setCameraPreset,
+    delayMs: settings.autoFocusDelayMs,
   });
 
   // ---- Window, shortcuts, HUD callbacks --------------------------------
@@ -257,6 +300,7 @@ export function App() {
     boardOpen,
     launchOpen,
     terminalFocusAgentId,
+    onToggleReplay: toggleReplay,
     setPaletteOpen,
     setSettingsOpen,
     setBoardOpen,
@@ -342,6 +386,7 @@ export function App() {
       className={`app-shell ${compactViewport ? 'compact' : ''}`}
       data-theme={effectiveTheme}
       data-mode={dataMode}
+      style={hudStyleVars(settings) as CSSProperties}
     >
       {/* Fullscreen 3D Lab Viewport */}
       <div className="canvas-layer">
@@ -374,6 +419,13 @@ export function App() {
             autoRotate={settings.autoRotate}
             hideIdle={settings.hideIdle}
             cameraPreset={cameraPreset}
+            cameraRotateSpeed={settings.cameraRotateSpeed}
+            cameraFocusSpeed={settings.cameraFocusSpeed}
+            zoomSensitivity={settings.zoomSensitivity}
+            pitchLimit={settings.pitchLimit}
+            detailLevel={settings.detailLevel}
+            bubbleDensity={settings.bubbleDensity}
+            showMonitors={settings.showMonitors}
             quality={sceneQuality}
             celebration={celebration}
           />
@@ -400,6 +452,9 @@ export function App() {
           effectiveTheme={effectiveTheme}
           language={settings.language}
           showHudPanels={settings.showHudPanels}
+          replayActive={replay.active}
+          replayAt={replay.active ? replay.at : null}
+          onToggleReplay={toggleReplay}
           paletteOpen={paletteOpen}
           settingsOpen={settingsOpen}
           boardOpen={boardOpen}
@@ -447,17 +502,35 @@ export function App() {
           <div style={{ flex: 1 }} />
         )}
 
-        <BottomBar
-          tr={tr}
-          agentCount={snapshot.agents.length}
-          activeCount={activeCount}
-          kanbanCount={snapshot.kanban_tasks.length}
-          cronCount={snapshot.cron_jobs.length}
-          totalToolCalls={snapshot.stats.total_tool_calls}
-          liveTokens={systemTotalTokens}
-          inFlightTokens={snapshot.stats.in_flight_tokens}
-          hostMetrics={snapshot.host_metrics}
-        />
+        <div className="bottom-stack">
+          {replay.active && replay.timeline && replay.at !== null && (
+            <ReplayBar
+              tr={tr}
+              timeline={replay.timeline}
+              at={replay.at}
+              playing={replay.playing}
+              speed={replay.speed}
+              loading={replay.loading}
+              theme={effectiveTheme}
+              onSeek={replay.seek}
+              onNudge={replay.nudge}
+              onTogglePlay={replay.togglePlay}
+              onChangeSpeed={replay.setSpeed}
+              onClose={replay.close}
+            />
+          )}
+          <BottomBar
+            tr={tr}
+            agentCount={snapshot.agents.length}
+            activeCount={activeCount}
+            kanbanCount={snapshot.kanban_tasks.length}
+            cronCount={snapshot.cron_jobs.length}
+            totalToolCalls={snapshot.stats.total_tool_calls}
+            liveTokens={systemTotalTokens}
+            inFlightTokens={snapshot.stats.in_flight_tokens}
+            hostMetrics={snapshot.host_metrics}
+          />
+        </div>
       </div>
 
       {settings.showMinimap && (
@@ -472,6 +545,7 @@ export function App() {
           lang={settings.language}
           compact={compactViewport}
           showHudPanels={settings.showHudPanels}
+          bottomLift={replay.active ? 92 : 0}
           onSelectAgent={handleSelectAgent}
           onCameraPreset={handleCameraPreset}
           onHideMinimap={handleHideMinimap}

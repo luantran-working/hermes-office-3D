@@ -1,6 +1,8 @@
 :root {
   --bg-deep: #050814;
   --panel-bg: rgba(9, 14, 28, 0.8);
+  --panel-rgb: 9, 14, 28;
+  --panel-alpha: 0.8;
   --panel-border: rgba(148, 163, 184, 0.18);
   --card-bg: rgba(15, 23, 42, 0.56);
   --card-hover: rgba(30, 41, 59, 0.78);
@@ -20,6 +22,8 @@
 [data-theme='light'] {
   --bg-deep: #cfe0f0;
   --panel-bg: rgba(255, 255, 255, 0.84);
+  --panel-rgb: 255, 255, 255;
+  --panel-alpha: 0.84;
   --panel-border: rgba(15, 23, 42, 0.12);
   --card-bg: rgba(241, 245, 249, 0.78);
   --card-hover: rgba(226, 232, 240, 0.95);
@@ -65,6 +69,9 @@ textarea {
   height: 100vh;
   overflow: hidden;
   color: var(--text-main);
+  /* Overridden inline by settings (hudStyleVars); fallbacks keep CSS valid. */
+  --hud-font-scale: 1;
+  --glass-alpha: 1;
 }
 
 .canvas-layer {
@@ -86,7 +93,8 @@ textarea {
 
 .glass-panel {
   pointer-events: auto;
-  background: var(--panel-bg);
+  /* --glass-alpha (set on .app-shell) scales the theme's panel alpha; blur stays constant. */
+  background: rgba(var(--panel-rgb), calc(var(--panel-alpha) * var(--glass-alpha, 1)));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--panel-border);
@@ -132,7 +140,7 @@ textarea {
 }
 
 .brand-title {
-  font-size: 13px;
+  font-size: calc(13px * var(--hud-font-scale, 1));
   font-weight: 700;
   letter-spacing: 0.02em;
   display: block;
@@ -148,7 +156,7 @@ textarea {
   gap: 5px;
   padding: 3px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   font-weight: 600;
   border: 1px solid var(--panel-border);
   background: var(--card-bg);
@@ -202,7 +210,7 @@ textarea {
   color: var(--text-soft);
   padding: 4px 8px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   font-weight: 500;
   cursor: pointer;
   display: inline-flex;
@@ -244,7 +252,7 @@ textarea {
   min-width: 28px;
   padding: 0 7px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -277,7 +285,7 @@ textarea {
   color: var(--btn-text);
   padding: 6px 10px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   font-weight: 500;
   cursor: pointer;
   display: inline-flex;
@@ -335,7 +343,7 @@ textarea {
   justify-content: space-between;
   padding: 10px 12px;
   border-bottom: 1px solid var(--panel-border);
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -349,7 +357,7 @@ textarea {
   border: 1px solid var(--panel-border);
   background: var(--card-bg);
   color: var(--text-main);
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   outline: none;
 }
 
@@ -406,7 +414,7 @@ textarea {
 }
 
 .agent-card-name {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--hud-font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -417,13 +425,13 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   color: var(--text-muted);
   margin-top: 4px;
 }
 
 .agent-card-thought {
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   color: var(--text-soft);
   margin-top: 5px;
   line-height: 1.35;
@@ -445,7 +453,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 16px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   color: var(--text-muted);
   flex-wrap: wrap;
 }
@@ -456,10 +464,194 @@ textarea {
 }
 
 .shortcuts-hint {
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Replay 24h — timeline bar rendered directly above the bottom bar.
+--------------------------------------------------------------------------- */
+.bottom-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.replay-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 84px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  animation: replay-in 0.18s ease-out;
+}
+
+@keyframes replay-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.replay-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.replay-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--accent-cyan);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.replay-track {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 80px;
+  height: 84px;
+}
+
+.replay-canvas {
+  display: block;
+  width: 100%;
+  height: 84px;
+}
+
+.replay-hit {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  border-radius: 6px;
+  touch-action: none;
+}
+
+.replay-hit:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.replay-btn {
+  appearance: none;
+  border: 1px solid var(--panel-border);
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.replay-btn:hover {
+  background: var(--card-hover);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.replay-btn.active {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: rgba(14, 165, 233, 0.65);
+  color: #0284c7;
+}
+
+[data-theme='dark'] .replay-btn.active {
+  color: #7dd3fc;
+}
+
+.replay-speeds {
+  display: flex;
+  gap: 3px;
+}
+
+.replay-live {
+  gap: 6px;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
+  letter-spacing: 0.06em;
+}
+
+.replay-live:hover {
+  border-color: rgba(16, 185, 129, 0.6);
+  color: #059669;
+}
+
+[data-theme='dark'] .replay-live:hover {
+  color: #34d399;
+}
+
+.replay-digest {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
+  color: var(--text-muted);
+}
+
+.replay-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.replay-chip strong {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+@media (max-width: 1150px) {
+  .replay-stamp {
+    display: none;
+  }
+}
+
+.app-shell.compact .replay-bar {
+  min-height: 0;
+  padding: 6px 8px;
+}
+
+/* Phone/Android: a shorter chart keeps the sheet + bottom bar on screen. */
+.app-shell.compact .replay-track,
+.app-shell.compact .replay-canvas {
+  height: 44px;
+}
+
+.app-shell.compact .replay-stamp,
+.app-shell.compact .replay-digest {
+  display: none;
+}
+
+.app-shell.compact .replay-controls {
+  gap: 4px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -510,7 +702,7 @@ textarea {
   border-radius: 10px;
   padding: 5px 9px;
   color: #f8fafc;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   min-width: 140px;
   max-width: 220px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -523,12 +715,12 @@ textarea {
   justify-content: space-between;
   gap: 6px;
   font-weight: 600;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
 }
 
 .bubble-3d-sub {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   color: #cbd5e1;
   white-space: nowrap;
   overflow: hidden;
@@ -540,7 +732,7 @@ textarea {
   padding: 5px 0 5px 10px;
   margin-left: 4px;
   margin-bottom: 6px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -564,7 +756,7 @@ textarea {
   background: var(--card-bg);
   border: 1px solid var(--panel-border);
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -575,7 +767,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 3px;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -611,7 +803,7 @@ textarea {
 .chat-bubble {
   padding: 8px 11px;
   border-radius: 11px;
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   line-height: 1.45;
   max-width: 92%;
   min-width: 0;
@@ -636,7 +828,7 @@ textarea {
   align-self: flex-start;
   background: rgba(245, 158, 11, 0.09);
   border-color: rgba(245, 158, 11, 0.35);
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   max-width: 100%;
 }
 
@@ -674,7 +866,7 @@ textarea {
   gap: 5px;
   padding: 3px 7px;
   border-radius: 6px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
   background: rgba(56, 189, 248, 0.14);
   border: 1px solid rgba(56, 189, 248, 0.35);
   max-width: 100%;
@@ -690,7 +882,7 @@ textarea {
   background: var(--panel-bg);
   color: var(--text-main);
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   line-height: 1.4;
   outline: none;
 }
@@ -796,7 +988,7 @@ textarea {
   border: 1px solid var(--panel-border);
   background: transparent;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -813,7 +1005,7 @@ textarea {
 }
 
 .board-tab-count {
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   opacity: 0.8;
 }
 
@@ -857,7 +1049,7 @@ textarea {
   gap: 6px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--panel-border);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   font-weight: 700;
 }
 
@@ -870,7 +1062,7 @@ textarea {
 
 .board-col-count {
   margin-left: auto;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -927,13 +1119,13 @@ textarea {
 }
 
 .board-card-id {
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   color: #0ea5e9;
   font-weight: 600;
 }
 
 .board-badge {
-  font-size: 9px;
+  font-size: calc(9px * var(--hud-font-scale, 1));
   font-weight: 700;
   border: 1px solid;
   border-radius: 999px;
@@ -941,7 +1133,7 @@ textarea {
 }
 
 .board-card-title {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   line-height: 1.35;
   margin-top: 4px;
 }
@@ -949,13 +1141,13 @@ textarea {
 .board-card-meta {
   display: flex;
   gap: 6px;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   color: var(--text-muted);
   margin-top: 4px;
 }
 
 .board-empty {
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   color: var(--text-muted);
   padding: 8px 2px;
 }
@@ -1009,7 +1201,7 @@ textarea {
 }
 
 .board-drawer-title {
-  font-size: 14px;
+  font-size: calc(14px * var(--hud-font-scale, 1));
   font-weight: 600;
   line-height: 1.45;
   margin-top: 10px;
@@ -1031,14 +1223,14 @@ textarea {
   gap: 10px;
   padding: 5px 0;
   border-bottom: 1px dashed var(--panel-border);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   margin: 0;
 }
 
 .board-drawer-row dt {
   color: var(--text-muted);
   text-transform: uppercase;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   letter-spacing: 0.06em;
   flex-shrink: 0;
 }
@@ -1057,14 +1249,14 @@ textarea {
   border-radius: 8px;
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   color: #f87171;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .board-drawer-error-title {
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1104,7 +1296,7 @@ textarea {
   color: var(--text-muted);
   border-radius: 7px;
   padding: 6px 8px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -1124,6 +1316,77 @@ textarea {
   border-color: rgba(56, 189, 248, 0.35);
 }
 
+/* In-tab segmented control for the 5 3D-display groups (t_067b7f59). */
+.settings-subtabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--panel-border);
+}
+
+.settings-subtab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 7px;
+  padding: 5px 4px;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.14s ease;
+}
+
+.settings-subtab:hover {
+  color: var(--text-main);
+}
+
+.settings-subtab.active {
+  background: rgba(14, 165, 233, 0.16);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.settings-subtab:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setting-label {
+  flex-shrink: 0;
+  cursor: default;
+}
+
+.setting-slider-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 58%;
+  min-width: 140px;
+}
+
+.setting-slider-control .volume-slider {
+  min-width: 0;
+}
+
+.setting-slider-control input[type='range']:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .audio-card {
   display: flex;
   flex-direction: column;
@@ -1139,9 +1402,20 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   color: var(--text-main);
   cursor: pointer;
+}
+
+/* Same row, but a real <button> so it is reachable and announced as a toggle. */
+button.audio-card-head {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: calc(12px * var(--hud-font-scale, 1));
+  color: var(--text-main);
 }
 
 .volume-row {
@@ -1160,7 +1434,7 @@ textarea {
 .volume-val {
   min-width: 34px;
   text-align: right;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -1174,7 +1448,7 @@ textarea {
 }
 
 .settings-title {
-  font-size: 13px;
+  font-size: calc(13px * var(--hud-font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1194,7 +1468,7 @@ textarea {
   background: var(--card-bg);
   border: 1px solid var(--panel-border);
   color: var(--text-main);
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
@@ -1244,7 +1518,7 @@ textarea {
 .md-inline-code {
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   background: rgba(15, 23, 42, 0.45);
   border: 1px solid rgba(148, 163, 184, 0.22);
 }
@@ -1267,7 +1541,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   padding: 4px 9px;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   color: #94a3b8;
   background: rgba(15, 23, 42, 0.9);
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
@@ -1278,7 +1552,7 @@ textarea {
   border: none;
   background: transparent;
   color: #cbd5e1;
-  font-size: 10px;
+  font-size: calc(10px * var(--hud-font-scale, 1));
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1292,7 +1566,7 @@ textarea {
 .md-code-pre {
   margin: 0;
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: calc(11px * var(--hud-font-scale, 1));
   line-height: 1.45;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -1330,7 +1604,7 @@ textarea {
 }
 
 .app-shell.compact .brand-title {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--hud-font-scale, 1));
 }
 
 .app-shell.compact .brand-group {
@@ -1352,7 +1626,7 @@ textarea {
 
 .app-shell.compact .seg-btn {
   padding: 3px 7px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
 }
 
 .app-shell.compact .middle-grid {
@@ -1396,7 +1670,7 @@ textarea {
 
 .app-shell.compact .bottom-bar .stats-row {
   gap: 10px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--hud-font-scale, 1));
 }
 
 .app-shell.compact .dialog-modal {
@@ -1435,7 +1709,7 @@ textarea {
   display: grid;
   place-items: center;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-font-scale, 1));
   letter-spacing: 0.08em;
   text-transform: uppercase;
   background: radial-gradient(circle at 50% 40%, rgba(14, 165, 233, 0.08), transparent 60%);

@@ -21,6 +21,8 @@ interface Minimap2DProps {
   lang: Language;
   compact: boolean;
   showHudPanels: boolean;
+  /** Extra px to lift the dock (the Replay bar sits between it and the bottom bar). */
+  bottomLift?: number;
   onSelectAgent: (id: string) => void;
   onCameraPreset: (preset: Exclude<CameraPreset, 'focus'>) => void;
   onHideMinimap: () => void;
@@ -55,6 +57,7 @@ export const Minimap2D = memo(function Minimap2D({
   lang,
   compact,
   showHudPanels,
+  bottomLift = 0,
   onSelectAgent,
   onCameraPreset,
   onHideMinimap,
@@ -369,7 +372,7 @@ export const Minimap2D = memo(function Minimap2D({
     : {
         position: 'fixed',
         left: showHudPanels ? '294px' : '14px',
-        bottom: '54px',
+        bottom: `${54 + bottomLift}px`,
         zIndex: 25,
       };
 

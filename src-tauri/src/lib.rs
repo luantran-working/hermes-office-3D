@@ -1,4 +1,5 @@
 mod hermes;
+mod replay;
 mod snapshot_cache;
 #[cfg(desktop)]
 mod bridge;
@@ -64,6 +65,20 @@ fn get_lab_snapshot(state: State<PollerConfig>, max_desks: Option<usize>) -> Lab
     }
     let limit = max_desks.unwrap_or_else(|| state.max_desks.load(Ordering::Relaxed));
     collect_snapshot(limit)
+}
+
+/// Per-minute activity (sparkline) + markers + session spans for `hours`
+/// (default 24, clamped 1..=72). See `docs/replay-24h.md`.
+#[tauri::command]
+fn get_lab_timeline(hours: Option<f64>) -> replay::LabTimeline {
+    replay::get_lab_timeline(hours)
+}
+
+/// Snapshot rebuilt as of `at` (unix secs). `host_metrics` is null: nothing
+/// was measured in the past, and the contract forbids inventing it.
+#[tauri::command]
+fn get_lab_snapshot_at(at: f64, max_desks: Option<usize>) -> serde_json::Value {
+    replay::get_lab_snapshot_at(at, max_desks)
 }
 
 #[tauri::command]
@@ -386,6 +401,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_lab_snapshot,
+            get_lab_timeline,
+            get_lab_snapshot_at,
             set_max_desks,
             get_bridge_token,
             set_bridge_token,

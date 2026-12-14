@@ -7,11 +7,17 @@ import type {
   ErrorAlert,
   KanbanTask,
   LabSnapshot,
+  LabTimeline,
   LiveLogEvent,
   ProcessInfo,
   ProjectInfo,
+  ReplayDigest,
+  ReplayMarker,
+  ReplayMinute,
+  ReplaySessionSpan,
   SystemStats,
 } from '../types/hermes';
+import { REPLAY_HOURS, hash01 } from './replay';
 
 /**
  * Synthetic telemetry used when the app runs outside Tauri and no desktop
@@ -570,5 +576,419 @@ export function advanceDemoSnapshot(prev: LabSnapshot): LabSnapshot {
       updated_at: new Date(now * 1000).toISOString(),
     },
     collected_at: now,
+  };
+}
+
+/* ---------------------------------------------------------------------------
+   Replay 24h demo data (docs/replay-24h.md)
+
+   The desktop build reads the timeline from state.db/logs; the web/demo build
+   has no backend, so it synthesises a day that *looks* like a real office:
+   quiet at night, busy between 9 and 18, a few overlapping sessions, kanban
+   and cron blips. Every value is derived from `hash01(ts)` so a redraw or a
+   re-open shows the same recording.
+--------------------------------------------------------------------------- */
+
+interface DemoSessionPlan {
+  /** Index into SEEDS. */
+  seed: number;
+  /** Where in the 24h window the session starts (0..1). */
+  start: number;
+  minutes: number;
+}
+
+const DEMO_SESSION_PLANS: DemoSessionPlan[] = [
+  { seed: 0, start: 0.04, minutes: 300 },
+  { seed: 1, start: 0.13, minutes: 420 },
+  { seed: 2, start: 0.28, minutes: 260 },
+  { seed: 3, start: 0.4, minutes: 120 },
+  { seed: 4, start: 0.52, minutes: 380 },
+  { seed: 5, start: 0.63, minutes: 240 },
+  { seed: 6, start: 0.78, minutes: 460 },
+];
+
+/** Local-clock office load: dead quiet 0-6, ramp at 8, peak 11-17, wind down 20+. */
+const DAY_CURVE: Array<[number, number]> = [
+  [0, 0.03],
+  [5, 0.05],
+  [7, 0.3],
+  [9, 0.85],
+  [11, 1],
+  [12, 0.5],
+  [13, 0.95],
+  [16, 1],
+  [18, 0.6],
+  [20, 0.32],
+  [22, 0.1],
+  [24, 0.03],
+];
+
+const DEMO_CARD_TITLES = [
+  'Bridge telemetry HTTP cho desktop',
+  'Nguồn dữ liệu web/demo + mobile lite',
+  'Preview qua Tailscale (serve + proxy /api)',
+  'Tune cat & dog walking waypoints',
+  'APK Android đọc telemetry qua Tailscale',
+];
+
+const DEMO_ERROR_LABELS = [
+  'cargo: linker `aarch64-linux-android-clang` not found',
+  'ssh vm6: connection timed out',
+  'graphql attempts resolver: score field missing',
+];
+
+/** 0..1 load for a wall-clock second — night is calm, working hours are busy. */
+export function dayIntensity(unixSecs: number): number {
+  const d = new Date(unixSecs * 1000);
+  const hour = d.getHours() + d.getMinutes() / 60;
+  for (let i = 1; i < DAY_CURVE.length; i += 1) {
+    const [h1, v1] = DAY_CURVE[i];
+    const [h0, v0] = DAY_CURVE[i - 1];
+    if (hour <= h1) {
+      const t = h1 === h0 ? 1 : (hour - h0) / (h1 - h0);
+      return v0 + (v1 - v0) * t;
+    }
+  }
+  return DAY_CURVE[DAY_CURVE.length - 1][1];
+}
+
+/**
+ * 10-minute anchor: a demo window that moves every minute would shift the
+ * session spans between the timeline and each `snapshotAt()` call, making the
+ * roster flicker at span edges.
+ */
+function demoWindow(nowSecs: number): { from: number; to: number } {
+  const to = Math.floor(nowSecs / 600) * 600;
+  return { from: to - REPLAY_HOURS * 3600, to };
+}
+
+function demoSpans(from: number, to: number) {
+  return DEMO_SESSION_PLANS.map((plan, index) => {
+    const seed = SEEDS[plan.seed];
+    const project = PROJECTS[seed.project];
+    const startedAt = from + Math.round(plan.start * REPLAY_HOURS * 3600);
+    const plannedEnd = startedAt + plan.minutes * 60;
+    // A span that runs into "now" is still open, exactly like a live session.
+    const endedAt = plannedEnd <= to - 120 ? plannedEnd : null;
+    return {
+      index,
+      seed,
+      project,
+      id: seed.id,
+      name: seed.name,
+      model: index % 3 === 0
+        ? 'opencode-go/deepseek-v4.1-flash'
+        : index % 3 === 1
+          ? 'anthropic/claude-sonnet-4.5'
+          : 'openai/gpt-5.1-codex',
+      started_at: startedAt,
+      ended_at: endedAt,
+      last_activity_at: endedAt ?? Math.round(to - 40 - hash01(startedAt) * 200),
+    };
+  });
+}
+
+/**
+ * A full 24h recording for the no-backend demo: one bucket per minute, session
+ * spans that overlap like a real shift, markers from sessions/cards/cron and a
+ * digest computed from the very same buckets (so the panel can never disagree
+ * with the chart).
+ */
+export function buildDemoTimeline(nowSecs = Math.floor(Date.now() / 1000)): LabTimeline {
+  const { from, to } = demoWindow(nowSecs);
+  const spans = demoSpans(from, to);
+
+  const minutes: ReplayMinute[] = [];
+  for (let ts = from; ts <= to; ts += 60) {
+    minutes.push({ ts, messages: 0, tool_calls: 0, errors: 0, active_sessions: 0, tokens: 0 });
+  }
+  const indexOf = (ts: number) => Math.round((ts - from) / 60);
+  const totals = new Map<string, { messages: number; tool_calls: number; tokens: number }>();
+
+  for (const span of spans) {
+    const spanTotals = { messages: 0, tool_calls: 0, tokens: 0 };
+    const first = Math.max(span.started_at, from);
+    const last = Math.min(span.ended_at ?? to, to);
+    for (let ts = Math.ceil(first / 60) * 60; ts <= last; ts += 60) {
+      const minute = minutes[indexOf(ts)];
+      if (!minute) continue;
+      minute.active_sessions += 1;
+      const intensity = dayIntensity(ts);
+      const noise = hash01(ts + span.index * 7_717);
+      // A session that sits idle at 3am should not produce traffic.
+      const messages = intensity < 0.12 ? (noise > 0.94 ? 1 : 0) : Math.round(intensity * (0.8 + noise * 2.2));
+      const tools = Math.round(messages * (0.5 + hash01(ts + span.index * 331) * 0.6));
+      const tokens = messages * Math.round(280 + hash01(ts + span.index * 47) * 520);
+      minute.messages += messages;
+      minute.tool_calls += tools;
+      minute.tokens += tokens;
+      if (hash01(ts * 7 + span.index * 913) < 0.004) minute.errors += 1;
+      spanTotals.messages += messages;
+      spanTotals.tool_calls += tools;
+      spanTotals.tokens += tokens;
+    }
+    totals.set(span.id, spanTotals);
+  }
+
+  const markers: ReplayMarker[] = [];
+  const pushMarker = (marker: ReplayMarker) => {
+    if (marker.ts >= from && marker.ts <= to) markers.push(marker);
+  };
+
+  for (const span of spans) {
+    const spanTotals = totals.get(span.id) ?? { messages: 0, tool_calls: 0, tokens: 0 };
+    const end = span.ended_at ?? to;
+    pushMarker({
+      ts: Math.round(span.started_at / 60) * 60,
+      kind: 'session_start',
+      label: `${span.name} · ${span.project.name}`,
+      session_id: span.id,
+    });
+    if (span.ended_at !== null) {
+      pushMarker({
+        ts: Math.round(span.ended_at / 60) * 60,
+        kind: 'session_end',
+        label: span.name,
+        session_id: span.id,
+      });
+    }
+    const cardStarts = [0.12, 0.5];
+    cardStarts.forEach((frac, i) => {
+      pushMarker({
+        ts: Math.round((span.started_at + (end - span.started_at) * frac) / 60) * 60,
+        kind: 'card_started',
+        label: DEMO_CARD_TITLES[(span.seed.project + i * 2) % DEMO_CARD_TITLES.length],
+        session_id: span.id,
+      });
+    });
+    [0.22, 0.48, 0.71].forEach((frac, i) => {
+      pushMarker({
+        ts: Math.round((span.started_at + (end - span.started_at) * frac) / 60) * 60,
+        kind: 'card_done',
+        label: DEMO_CARD_TITLES[(span.seed.project + i) % DEMO_CARD_TITLES.length],
+        session_id: span.id,
+      });
+    });
+    if (spanTotals.messages === 0) continue;
+  }
+
+  // Cron station: the two jobs that actually fire during a day.
+  for (const hour of [2, 9, 14, 20]) {
+    const today = new Date(to * 1000);
+    for (const dayOffset of [-1, 0]) {
+      const slot = new Date(today);
+      slot.setDate(slot.getDate() + dayOffset);
+      slot.setHours(hour, dayOffset === 0 ? 5 : 0, 0, 0);
+      pushMarker({
+        ts: Math.floor(slot.getTime() / 1000 / 60) * 60,
+        kind: 'cron_run',
+        label: hour === 2 ? 'nightly-updater-check' : 'inbox-triage',
+        session_id: null,
+      });
+    }
+  }
+
+  const errorMinutes = minutes.filter((m) => m.errors > 0 && dayIntensity(m.ts) > 0.4).slice(-4);
+  errorMinutes.forEach((minute, i) => {
+    pushMarker({
+      ts: minute.ts,
+      kind: 'error',
+      label: DEMO_ERROR_LABELS[i % DEMO_ERROR_LABELS.length],
+      session_id: spans[i % spans.length]?.id ?? null,
+    });
+  });
+
+  markers.sort((a, b) => a.ts - b.ts);
+  const cappedMarkers = markers.length > 400 ? markers.slice(-400) : markers;
+
+  const sessions: ReplaySessionSpan[] = spans.map((span) => {
+    const spanTotals = totals.get(span.id) ?? { messages: 0, tool_calls: 0, tokens: 0 };
+    return {
+      id: span.id,
+      name: span.name,
+      model: span.model,
+      project_name: span.project.name,
+      started_at: span.started_at,
+      last_activity_at: span.last_activity_at,
+      ended_at: span.ended_at,
+      messages: spanTotals.messages,
+      tool_calls: spanTotals.tool_calls,
+      tokens: spanTotals.tokens,
+    };
+  });
+
+  const digest: ReplayDigest = {
+    sessions: sessions.length,
+    active_minutes: minutes.filter((m) => m.messages + m.tool_calls > 0).length,
+    messages: minutes.reduce((sum, m) => sum + m.messages, 0),
+    tool_calls: minutes.reduce((sum, m) => sum + m.tool_calls, 0),
+    tokens: minutes.reduce((sum, m) => sum + m.tokens, 0),
+    cards_done: cappedMarkers.filter((m) => m.kind === 'card_done').length,
+    cron_runs: cappedMarkers.filter((m) => m.kind === 'cron_run').length,
+    errors: minutes.reduce((sum, m) => sum + m.errors, 0),
+    busiest_minute_ts: minutes.reduce(
+      (best, m) => (m.messages + m.tool_calls > best.load ? { load: m.messages + m.tool_calls, ts: m.ts } : best),
+      { load: -1, ts: from }
+    ).ts,
+  };
+
+  return { from_ts: from, to_ts: to, minutes, markers: cappedMarkers, sessions, digest };
+}
+
+/**
+ * Rebuild the demo office at a past moment. Sessions that had not started yet
+ * are simply not there, sessions that ended are marked `completed`, and every
+ * counter is scaled by how far into the session `at` falls.
+ */
+export function demoSnapshotAt(at: number, maxDesks = 12): LabSnapshot {
+  const timeline = buildDemoTimeline();
+  const clamped = Math.min(Math.max(at, timeline.from_ts), timeline.to_ts);
+  const currentMinuteTs = Math.floor(clamped / 60) * 60;
+  const minuteByTs = new Map(timeline.minutes.map((m) => [m.ts, m]));
+  const spanById = new Map(timeline.sessions.map((s) => [s.id, s]));
+  const erroredSessions = new Set(
+    timeline.markers.filter((m) => m.kind === 'error' && m.ts <= clamped).map((m) => m.session_id)
+  );
+  const minute = minuteByTs.get(currentMinuteTs);
+  const officeActive = (minute?.active_sessions ?? 0) > 0;
+  const base = buildDemoSnapshot(maxDesks);
+
+  const agents = base.agents.flatMap((agent, index) => {
+    const span = spanById.get(agent.id);
+    if (!span || span.started_at > clamped) return [];
+    const ended = span.ended_at !== null && span.ended_at <= clamped;
+    const spanLength = Math.max(60, span.last_activity_at - span.started_at);
+    const fraction = Math.min(1, Math.max(0, (clamped - span.started_at) / spanLength));
+    const roll = hash01(currentMinuteTs + index * 419);
+    const status: AgentStatus = ended
+      ? 'completed'
+      : officeActive
+        ? roll > 0.62
+          ? 'tool_use'
+          : roll > 0.18
+            ? 'working'
+            : 'idle'
+        : 'idle';
+    const active = status === 'tool_use' || status === 'working';
+    return [
+      {
+        ...agent,
+        status,
+        current_tool: status === 'tool_use' ? agent.current_tool : null,
+        current_thought: active ? agent.current_thought : '',
+        message_count: Math.round(span.messages * fraction),
+        tool_call_count: Math.round(span.tool_calls * fraction),
+        input_tokens: Math.round(span.tokens * fraction * 0.82),
+        output_tokens: Math.round(span.tokens * fraction * 0.18),
+        started_at: span.started_at,
+        last_activity_at: Math.min(clamped, span.last_activity_at),
+        has_active_lease: false,
+        has_error: erroredSessions.has(agent.id),
+        active_processes: [],
+        recent_steps: agent.recent_steps.filter((step) => step.timestamp <= clamped),
+      } satisfies AgentNode,
+    ];
+  });
+
+  const activeIds = new Set(
+    agents
+      .filter((a) => a.status === 'tool_use' || a.status === 'working')
+      .map((a) => a.id)
+  );
+  const visibleIds = new Set(agents.map((a) => a.id));
+
+  const gatewayRunning = timeline.minutes.some(
+    (m) => m.active_sessions > 0 && m.ts > clamped - 300 && m.ts <= clamped
+  );
+
+  const inputTokens = agents.reduce((sum, a) => sum + a.input_tokens, 0);
+  const outputTokens = agents.reduce((sum, a) => sum + a.output_tokens, 0);
+  const models = new Map<string, { sessions: number; total_tokens: number; tool_calls: number }>();
+  for (const agent of agents) {
+    const entry = models.get(agent.model) ?? { sessions: 0, total_tokens: 0, tool_calls: 0 };
+    entry.sessions += 1;
+    entry.total_tokens += agent.input_tokens + agent.output_tokens;
+    entry.tool_calls += agent.tool_call_count;
+    models.set(agent.model, entry);
+  }
+
+  const stats: SystemStats = {
+    total_sessions: agents.length,
+    total_messages: agents.reduce((sum, a) => sum + a.message_count, 0),
+    total_tool_calls: agents.reduce((sum, a) => sum + a.tool_call_count, 0),
+    total_input_tokens: inputTokens,
+    total_output_tokens: outputTokens,
+    total_cache_read_tokens: Math.round(inputTokens * 0.7),
+    total_api_calls: agents.reduce((sum, a) => sum + a.message_count, 0),
+    today_tokens: inputTokens + outputTokens,
+    today_tool_calls: agents.reduce((sum, a) => sum + a.tool_call_count, 0),
+    in_flight_tokens: 0,
+    model_breakdown: Array.from(models.entries())
+      .map(([model, entry]) => ({ model, ...entry }))
+      .sort((a, b) => b.total_tokens - a.total_tokens),
+  };
+
+  const toSecs = (value: string | null) => (value ? Math.floor(new Date(value).getTime() / 1000) : null);
+
+  return {
+    ...base,
+    hermes_home: 'demo://replay',
+    gateway: {
+      ...base.gateway,
+      running: gatewayRunning,
+      pid: null,
+      active_agents: activeIds.size,
+      updated_at: new Date(clamped * 1000).toISOString(),
+    },
+    host_metrics: base.host_metrics
+      ? {
+          ...base.host_metrics,
+          cpu_percent: Number((6 + 34 * dayIntensity(clamped)).toFixed(1)),
+          mem_percent: Number((38 + 14 * dayIntensity(clamped)).toFixed(1)),
+        }
+      : undefined,
+    agents,
+    flows: base.flows.filter(
+      (flow) =>
+        (flow.from_id === 'gateway' || visibleIds.has(flow.from_id)) && visibleIds.has(flow.to_id)
+    ).map((flow) => ({ ...flow, active: activeIds.has(flow.to_id) })),
+    processes: [],
+    delegations: base.delegations.filter(
+      (d) => d.dispatched_at <= clamped && (d.completed_at === null || d.completed_at <= clamped)
+    ),
+    kanban_tasks: base.kanban_tasks
+      .filter((task) => task.created_at <= clamped)
+      .map((task) => ({
+        ...task,
+        status:
+          task.completed_at !== null && task.completed_at <= clamped
+            ? 'done'
+            : task.started_at !== null && task.started_at <= clamped
+              ? 'in_progress'
+              : task.status === 'done'
+                ? 'todo'
+                : task.status,
+        session_id: task.session_id && visibleIds.has(task.session_id) ? task.session_id : null,
+        worker_pid: null,
+      })),
+    cron_jobs: base.cron_jobs.map((job) => {
+      const lastRun = toSecs(job.last_run_at);
+      return {
+        ...job,
+        next_run_at: null,
+        last_run_at: lastRun !== null && lastRun <= clamped ? job.last_run_at : null,
+        last_status: lastRun !== null && lastRun <= clamped ? job.last_status : null,
+        last_error: lastRun !== null && lastRun <= clamped ? job.last_error : null,
+      };
+    }),
+    projects: base.projects,
+    errors: base.errors
+      .filter((err) => Math.floor(new Date(err.timestamp).getTime() / 1000) <= clamped)
+      .slice(-40),
+    events: base.events
+      .filter((event) => Math.floor(new Date(event.timestamp).getTime() / 1000) <= clamped)
+      .slice(-40),
+    stats,
+    collected_at: Math.floor(clamped),
   };
 }

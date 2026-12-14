@@ -1,4 +1,11 @@
-import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
+import {
+  Dispatch,
+  SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity,
@@ -38,6 +45,8 @@ import { ensureNotificationPermission } from '../../utils/notifications';
 import {
   DEFAULT_LAB_SETTINGS,
   AutoFocusAgentSetting,
+  BubbleDensitySetting,
+  DetailLevelSetting,
   GraphicsQualitySetting,
   LabSettings,
 } from '../../utils/settingsStorage';
@@ -66,6 +75,54 @@ import {
   isUpdaterSupported,
   type UpdateCheckResult,
 } from '../../utils/updater';
+
+type GeneralGroup = 'scene' | 'camera' | 'workstations' | 'hud' | 'effects';
+
+interface SliderSettingProps {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  display: string;
+  onChange: (value: number) => void;
+}
+
+function SliderSetting({
+  id,
+  label,
+  value,
+  min,
+  max,
+  step,
+  display,
+  onChange,
+}: SliderSettingProps) {
+  return (
+    <div className="setting-row" style={{ cursor: 'default' }}>
+      <label htmlFor={id} className="setting-label">
+        {label}
+      </label>
+      <div className="setting-slider-control">
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          aria-valuetext={display}
+          className="volume-slider"
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="volume-val mono" aria-hidden="true">
+          {display}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 interface SettingsModalProps {
   tr: Translations;
@@ -131,6 +188,36 @@ export function SettingsModal({
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+  const [generalGroup, setGeneralGroup] = useState<GeneralGroup>('scene');
+  const generalTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const generalGroups: { id: GeneralGroup; label: string; short: string }[] = [
+    { id: 'scene', label: tr.settingGroupScene, short: tr.settingGroupSceneShort },
+    { id: 'camera', label: tr.settingGroupCamera, short: tr.settingGroupCamera },
+    {
+      id: 'workstations',
+      label: tr.settingGroupWorkstations,
+      short: tr.settingGroupWorkstationsShort,
+    },
+    { id: 'hud', label: tr.settingGroupHud, short: tr.settingGroupHudShort },
+    { id: 'effects', label: tr.settingGroupEffects, short: tr.settingGroupEffects },
+  ];
+
+  const handleGroupKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    const last = generalGroups.length - 1;
+    let next: number | null = null;
+    if (event.key === 'ArrowRight') next = index === last ? 0 : index + 1;
+    else if (event.key === 'ArrowLeft') next = index === 0 ? last : index - 1;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = last;
+    if (next === null) return;
+    event.preventDefault();
+    setGeneralGroup(generalGroups[next].id);
+    generalTabRefs.current[next]?.focus();
+  };
 
   useEffect(() => {
     if (!updaterAvailable) return;
@@ -197,9 +284,11 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="dialog-tabs">
+        <div className="dialog-tabs" role="tablist" aria-label={tr.settingsTitle}>
           <button
             type="button"
+            role="tab"
+            aria-selected={settingsTab === 'general'}
             className={`dialog-tab-btn ${settingsTab === 'general' ? 'active' : ''}`}
             onClick={() => setSettingsTab('general')}
           >
@@ -207,6 +296,8 @@ export function SettingsModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={settingsTab === 'audio'}
             className={`dialog-tab-btn ${settingsTab === 'audio' ? 'active' : ''}`}
             onClick={() => setSettingsTab('audio')}
           >
@@ -214,6 +305,8 @@ export function SettingsModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={settingsTab === 'system'}
             className={`dialog-tab-btn ${settingsTab === 'system' ? 'active' : ''}`}
             onClick={() => setSettingsTab('system')}
           >
@@ -223,286 +316,550 @@ export function SettingsModal({
 
         {settingsTab === 'general' && (
           <>
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))}
+            <div
+              className="settings-subtabs"
+              role="tablist"
+              aria-label={tr.settingGroupsLabel}
             >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Plane size={14} color="#38bdf8" /> {tr.settingDrone}
-              </span>
-              <span className={`toggle-pill ${settings.showDrone ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() =>
-                setSettings((prev) => ({ ...prev, showAllBubbles: !prev.showAllBubbles }))
-              }
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <MessageSquare size={14} color="#818cf8" /> {tr.settingBubbles}
-              </span>
-              <span className={`toggle-pill ${settings.showAllBubbles ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, showPets: !prev.showPets }))}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
-              </span>
-              <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() =>
-                setSettings((prev) => ({ ...prev, celebrationEnabled: !prev.celebrationEnabled }))
-              }
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <PartyPopper size={14} color="#f472b6" /> {tr.settingCelebration}
-              </span>
-              <span className={`toggle-pill ${settings.celebrationEnabled ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, showDecor: !prev.showDecor }))}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <ImageIcon size={14} color="#a78bfa" /> {tr.settingDecor}
-              </span>
-              <span className={`toggle-pill ${settings.showDecor ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }))}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Compass size={14} color="#38bdf8" /> {tr.settingMinimap}
-              </span>
-              <span className={`toggle-pill ${settings.showMinimap ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <EyeOff size={14} color="#94a3b8" /> {tr.settingHideIdle}
-              </span>
-              <span className={`toggle-pill ${settings.hideIdle ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, showPerfOverlay: !prev.showPerfOverlay }))}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Gauge size={14} color="#38bdf8" /> {tr.settingPerfOverlay}
-              </span>
-              <span className={`toggle-pill ${settings.showPerfOverlay ? 'on' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={() => setSettings((prev) => ({ ...prev, followCam: !prev.followCam }))}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Navigation size={14} color="#10b981" /> {tr.settingFollowCam}
-              </span>
-              <span className={`toggle-pill ${settings.followCam ? 'on' : ''}`} />
-            </button>
-
-            <div className="setting-row" style={{ cursor: 'default' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Focus size={14} color="#f472b6" /> {tr.settingAutoFocus}
-              </span>
-              <div
-                className="segmented-group"
-                role="group"
-                aria-label={tr.settingAutoFocus}
-              >
-                {(
-                  [
-                    ['off', tr.autoFocusOff],
-                    ['errors', tr.autoFocusErrors],
-                    ['tasks', tr.autoFocusTasks],
-                  ] as [AutoFocusAgentSetting, string][]
-                ).map(([modeKey, modeLabel]) => (
-                  <button
-                    key={modeKey}
-                    type="button"
-                    className={`seg-btn ${settings.autoFocusAgent === modeKey ? 'active' : ''}`}
-                    aria-pressed={settings.autoFocusAgent === modeKey}
-                    style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                    onClick={() => setSettings((prev) => ({ ...prev, autoFocusAgent: modeKey }))}
-                  >
-                    {modeLabel}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="setting-row"
-              onClick={async () => {
-                const next = !settings.desktopNotifications;
-                if (next) {
-                  const ok = await ensureNotificationPermission();
-                  if (!ok) {
-                    onToast('OS notification permission denied');
-                    return;
-                  }
-                }
-                setSettings((prev) => ({ ...prev, desktopNotifications: next }));
-              }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <BellRing size={14} color="#f59e0b" /> {tr.settingNotifications}
-              </span>
-              <span className={`toggle-pill ${settings.desktopNotifications ? 'on' : ''}`} />
-            </button>
-
-            <button type="button" className="setting-row" onClick={onToggleFullscreen}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {settings.fullscreen ? (
-                  <Minimize2 size={14} color="#38bdf8" />
-                ) : (
-                  <Maximize2 size={14} color="#38bdf8" />
-                )}{' '}
-                {tr.settingFullscreen}
-              </span>
-              <span className={`toggle-pill ${settings.fullscreen ? 'on' : ''}`} />
-            </button>
-
-            <div className="setting-row" style={{ cursor: 'default' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Clock size={14} color="#38bdf8" /> {tr.settingThemeSchedule}
-              </span>
-              <div className="segmented-group">
+              {generalGroups.map((group, index) => (
                 <button
+                  key={group.id}
+                  ref={(element) => {
+                    generalTabRefs.current[index] = element;
+                  }}
                   type="button"
-                  className={`seg-btn ${settings.themeSchedule === 'manual' ? 'active' : ''}`}
-                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                  onClick={() => setSettings((prev) => ({ ...prev, themeSchedule: 'manual' }))}
+                  role="tab"
+                  id={`settings-subtab-${group.id}`}
+                  aria-selected={generalGroup === group.id}
+                  aria-controls={`settings-panel-${group.id}`}
+                  aria-label={group.label}
+                  tabIndex={generalGroup === group.id ? 0 : -1}
+                  title={group.label}
+                  className={`settings-subtab ${generalGroup === group.id ? 'active' : ''}`}
+                  onClick={() => setGeneralGroup(group.id)}
+                  onKeyDown={(event) => handleGroupKeyDown(event, index)}
                 >
-                  {tr.scheduleManual}
+                  {group.short}
                 </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.themeSchedule === 'auto_clock' ? 'active' : ''}`}
-                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                  onClick={() => setSettings((prev) => ({ ...prev, themeSchedule: 'auto_clock' }))}
-                >
-                  {tr.scheduleAutoClock}
-                </button>
-              </div>
+              ))}
             </div>
 
-            <div className="setting-row" style={{ cursor: 'default' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CloudRain size={14} color="#38bdf8" /> {tr.settingWeather}
-              </span>
-              <div className="segmented-group">
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.weatherEffect === 'clear' ? 'active' : ''}`}
-                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                  onClick={() => setSettings((prev) => ({ ...prev, weatherEffect: 'clear' }))}
-                >
-                  {tr.weatherClear}
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.weatherEffect === 'rain' ? 'active' : ''}`}
-                  style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                  onClick={() => setSettings((prev) => ({ ...prev, weatherEffect: 'rain' }))}
-                >
-                  {tr.weatherRain}
-                </button>
-              </div>
-            </div>
-
-            <div className="setting-row" style={{ cursor: 'default' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Zap size={14} color="#f59e0b" /> {tr.settingBeamStyle}
-              </span>
-              <div className="segmented-group">
-                {(
-                  [
-                    ['laser', tr.beamLaser],
-                    ['neon', tr.beamNeon],
-                    ['off', tr.beamOff],
-                  ] as const
-                ).map(([value, label]) => (
+            <div
+              className="settings-panel"
+              role="tabpanel"
+              id={`settings-panel-${generalGroup}`}
+              aria-labelledby={`settings-subtab-${generalGroup}`}
+            >
+              {generalGroup === 'scene' && (
+                <>
                   <button
-                    key={value}
                     type="button"
-                    className={`seg-btn ${settings.beamStyle === value ? 'active' : ''}`}
-                    style={{ padding: '3px 8px', fontSize: '10.5px' }}
-                    onClick={() => setSettings((prev) => ({ ...prev, beamStyle: value }))}
+                    className="setting-row"
+                    aria-pressed={settings.showDrone}
+                    onClick={() => setSettings((prev) => ({ ...prev, showDrone: !prev.showDrone }))}
                   >
-                    {label}
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Plane size={14} color="#38bdf8" /> {tr.settingDrone}
+                    </span>
+                    <span className={`toggle-pill ${settings.showDrone ? 'on' : ''}`} />
                   </button>
-                ))}
-              </div>
-            </div>
 
-            <div className="setting-row" style={{ cursor: 'default' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Gauge size={14} color="#818cf8" /> {tr.settingGraphicsQuality}
-              </span>
-              <div className="segmented-group">
-                {(
-                  [
-                    ['auto', tr.qualityAuto],
-                    ['high', tr.qualityHigh],
-                    ['balanced', tr.qualityBalanced],
-                    ['lite', tr.qualityLite],
-                  ] as [GraphicsQualitySetting, string][]
-                ).map(([qKey, qLabel]) => (
                   <button
-                    key={qKey}
                     type="button"
-                    className={`seg-btn ${settings.graphicsQuality === qKey ? 'active' : ''}`}
-                    style={{ padding: '3px 7px', fontSize: '10.5px' }}
-                    onClick={() => setSettings((prev) => ({ ...prev, graphicsQuality: qKey }))}
+                    className="setting-row"
+                    aria-pressed={settings.showPets}
+                    onClick={() => setSettings((prev) => ({ ...prev, showPets: !prev.showPets }))}
                   >
-                    {qLabel}
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <PawPrint size={14} color="#f59e0b" /> {tr.settingPets}
+                    </span>
+                    <span className={`toggle-pill ${settings.showPets ? 'on' : ''}`} />
                   </button>
-                ))}
-              </div>
-            </div>
 
-            <div className="setting-row" style={{ cursor: 'default' }}>
-              <span>{tr.settingMaxDesks}</span>
-              <div className="segmented-group">
-                {([8, 12, 20] as const).map((n) => (
                   <button
-                    key={n}
                     type="button"
-                    className={`seg-btn mono ${settings.maxDesks === n ? 'active' : ''}`}
-                    style={{ padding: '3px 9px', fontSize: '11.5px' }}
-                    onClick={() => setSettings((prev) => ({ ...prev, maxDesks: n }))}
+                    className="setting-row"
+                    aria-pressed={settings.showDecor}
+                    onClick={() => setSettings((prev) => ({ ...prev, showDecor: !prev.showDecor }))}
                   >
-                    {n}
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <ImageIcon size={14} color="#a78bfa" /> {tr.settingDecor}
+                    </span>
+                    <span className={`toggle-pill ${settings.showDecor ? 'on' : ''}`} />
                   </button>
-                ))}
-              </div>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <CloudRain size={14} color="#38bdf8" /> {tr.settingWeather}
+                    </span>
+                    <div className="segmented-group" role="group" aria-label={tr.settingWeather}>
+                      <button
+                        type="button"
+                        className={`seg-btn ${settings.weatherEffect === 'clear' ? 'active' : ''}`}
+                        aria-pressed={settings.weatherEffect === 'clear'}
+                        style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                        onClick={() => setSettings((prev) => ({ ...prev, weatherEffect: 'clear' }))}
+                      >
+                        {tr.weatherClear}
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${settings.weatherEffect === 'rain' ? 'active' : ''}`}
+                        aria-pressed={settings.weatherEffect === 'rain'}
+                        style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                        onClick={() => setSettings((prev) => ({ ...prev, weatherEffect: 'rain' }))}
+                      >
+                        {tr.weatherRain}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Clock size={14} color="#38bdf8" /> {tr.settingThemeSchedule}
+                    </span>
+                    <div
+                      className="segmented-group"
+                      role="group"
+                      aria-label={tr.settingThemeSchedule}
+                    >
+                      <button
+                        type="button"
+                        className={`seg-btn ${settings.themeSchedule === 'manual' ? 'active' : ''}`}
+                        aria-pressed={settings.themeSchedule === 'manual'}
+                        style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                        onClick={() => setSettings((prev) => ({ ...prev, themeSchedule: 'manual' }))}
+                      >
+                        {tr.scheduleManual}
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${settings.themeSchedule === 'auto_clock' ? 'active' : ''}`}
+                        aria-pressed={settings.themeSchedule === 'auto_clock'}
+                        style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                        onClick={() =>
+                          setSettings((prev) => ({ ...prev, themeSchedule: 'auto_clock' }))
+                        }
+                      >
+                        {tr.scheduleAutoClock}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Gauge size={14} color="#818cf8" /> {tr.settingGraphicsQuality}
+                    </span>
+                    <div
+                      className="segmented-group"
+                      role="group"
+                      aria-label={tr.settingGraphicsQuality}
+                    >
+                      {(
+                        [
+                          ['auto', tr.qualityAuto],
+                          ['high', tr.qualityHigh],
+                          ['balanced', tr.qualityBalanced],
+                          ['lite', tr.qualityLite],
+                        ] as [GraphicsQualitySetting, string][]
+                      ).map(([qKey, qLabel]) => (
+                        <button
+                          key={qKey}
+                          type="button"
+                          className={`seg-btn ${settings.graphicsQuality === qKey ? 'active' : ''}`}
+                          aria-pressed={settings.graphicsQuality === qKey}
+                          style={{ padding: '3px 7px', fontSize: '10.5px' }}
+                          onClick={() => setSettings((prev) => ({ ...prev, graphicsQuality: qKey }))}
+                        >
+                          {qLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {generalGroup === 'camera' && (
+                <>
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.followCam}
+                    onClick={() => setSettings((prev) => ({ ...prev, followCam: !prev.followCam }))}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Navigation size={14} color="#10b981" /> {tr.settingFollowCam}
+                    </span>
+                    <span className={`toggle-pill ${settings.followCam ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.autoFocusEnabled}
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        autoFocusEnabled: !prev.autoFocusEnabled,
+                      }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Focus size={14} color="#38bdf8" /> {tr.settingAutoFocusEnabled}
+                    </span>
+                    <span className={`toggle-pill ${settings.autoFocusEnabled ? 'on' : ''}`} />
+                  </button>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Focus size={14} color="#f472b6" /> {tr.settingAutoFocus}
+                    </span>
+                    <div className="segmented-group" role="group" aria-label={tr.settingAutoFocus}>
+                      {(
+                        [
+                          ['off', tr.autoFocusOff],
+                          ['errors', tr.autoFocusErrors],
+                          ['tasks', tr.autoFocusTasks],
+                        ] as [AutoFocusAgentSetting, string][]
+                      ).map(([modeKey, modeLabel]) => (
+                        <button
+                          key={modeKey}
+                          type="button"
+                          className={`seg-btn ${settings.autoFocusAgent === modeKey ? 'active' : ''}`}
+                          aria-pressed={settings.autoFocusAgent === modeKey}
+                          style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                          onClick={() => setSettings((prev) => ({ ...prev, autoFocusAgent: modeKey }))}
+                        >
+                          {modeLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <SliderSetting
+                    id="set-camera-focus-speed"
+                    label={tr.settingCameraFocusSpeed}
+                    value={settings.cameraFocusSpeed}
+                    min={1}
+                    max={12}
+                    step={0.5}
+                    display={`${settings.cameraFocusSpeed.toFixed(1)}×`}
+                    onChange={(value) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        cameraFocusSpeed: Math.round(value * 10) / 10,
+                      }))
+                    }
+                  />
+
+                  <SliderSetting
+                    id="set-auto-focus-delay"
+                    label={tr.settingAutoFocusDelay}
+                    value={settings.autoFocusDelayMs}
+                    min={1000}
+                    max={15000}
+                    step={500}
+                    display={`${(settings.autoFocusDelayMs / 1000).toFixed(1)} s`}
+                    onChange={(value) =>
+                      setSettings((prev) => ({ ...prev, autoFocusDelayMs: value }))
+                    }
+                  />
+
+                  <SliderSetting
+                    id="set-camera-rotate-speed"
+                    label={tr.settingCameraRotateSpeed}
+                    value={settings.cameraRotateSpeed}
+                    min={0.1}
+                    max={3}
+                    step={0.05}
+                    display={`${settings.cameraRotateSpeed.toFixed(2)}×`}
+                    onChange={(value) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        cameraRotateSpeed: Math.round(value * 100) / 100,
+                      }))
+                    }
+                  />
+
+                  <SliderSetting
+                    id="set-zoom-sensitivity"
+                    label={tr.settingZoomSensitivity}
+                    value={settings.zoomSensitivity}
+                    min={0.2}
+                    max={2}
+                    step={0.05}
+                    display={`${settings.zoomSensitivity.toFixed(2)}×`}
+                    onChange={(value) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        zoomSensitivity: Math.round(value * 100) / 100,
+                      }))
+                    }
+                  />
+
+                  <SliderSetting
+                    id="set-pitch-limit"
+                    label={tr.settingPitchLimit}
+                    value={settings.pitchLimit}
+                    min={30}
+                    max={89}
+                    step={1}
+                    display={`${settings.pitchLimit}°`}
+                    onChange={(value) =>
+                      setSettings((prev) => ({ ...prev, pitchLimit: value }))
+                    }
+                  />
+                </>
+              )}
+
+              {generalGroup === 'workstations' && (
+                <>
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <label className="setting-label" htmlFor="set-max-desks">
+                      {tr.settingMaxDesks}
+                    </label>
+                    <div className="segmented-group" role="group" aria-label={tr.settingMaxDesks}>
+                      {([8, 12, 20] as const).map((n) => (
+                        <button
+                          key={n}
+                          id={n === 8 ? 'set-max-desks' : undefined}
+                          type="button"
+                          className={`seg-btn mono ${settings.maxDesks === n ? 'active' : ''}`}
+                          aria-pressed={settings.maxDesks === n}
+                          style={{ padding: '3px 9px', fontSize: '11.5px' }}
+                          onClick={() => setSettings((prev) => ({ ...prev, maxDesks: n }))}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.hideIdle}
+                    onClick={() => setSettings((prev) => ({ ...prev, hideIdle: !prev.hideIdle }))}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <EyeOff size={14} color="#94a3b8" /> {tr.settingHideIdle}
+                    </span>
+                    <span className={`toggle-pill ${settings.hideIdle ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.showMonitors}
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showMonitors: !prev.showMonitors }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <ImageIcon size={14} color="#38bdf8" /> {tr.settingShowMonitors}
+                    </span>
+                    <span className={`toggle-pill ${settings.showMonitors ? 'on' : ''}`} />
+                  </button>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span id="set-detail-level-label">{tr.settingDetailLevel}</span>
+                    <div
+                      className="segmented-group"
+                      role="group"
+                      aria-labelledby="set-detail-level-label"
+                    >
+                      {(
+                        [
+                          ['low', tr.levelLow],
+                          ['medium', tr.levelMedium],
+                          ['high', tr.levelHigh],
+                        ] as [DetailLevelSetting, string][]
+                      ).map(([levelKey, levelLabel]) => (
+                        <button
+                          key={levelKey}
+                          type="button"
+                          className={`seg-btn ${settings.detailLevel === levelKey ? 'active' : ''}`}
+                          aria-pressed={settings.detailLevel === levelKey}
+                          style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                          onClick={() =>
+                            setSettings((prev) => ({ ...prev, detailLevel: levelKey }))
+                          }
+                        >
+                          {levelLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span id="set-bubble-density-label">{tr.settingBubbleDensity}</span>
+                    <div
+                      className="segmented-group"
+                      role="group"
+                      aria-labelledby="set-bubble-density-label"
+                    >
+                      {(
+                        [
+                          ['low', tr.levelLow],
+                          ['medium', tr.levelMedium],
+                          ['high', tr.levelHigh],
+                        ] as [BubbleDensitySetting, string][]
+                      ).map(([densityKey, densityLabel]) => (
+                        <button
+                          key={densityKey}
+                          type="button"
+                          className={`seg-btn ${settings.bubbleDensity === densityKey ? 'active' : ''}`}
+                          aria-pressed={settings.bubbleDensity === densityKey}
+                          style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                          onClick={() =>
+                            setSettings((prev) => ({ ...prev, bubbleDensity: densityKey }))
+                          }
+                        >
+                          {densityLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.showAllBubbles}
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showAllBubbles: !prev.showAllBubbles }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <MessageSquare size={14} color="#818cf8" /> {tr.settingBubbles}
+                    </span>
+                    <span className={`toggle-pill ${settings.showAllBubbles ? 'on' : ''}`} />
+                  </button>
+
+                </>
+              )}
+
+              {generalGroup === 'hud' && (
+                <>
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.showHudPanels}
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showHudPanels: !prev.showHudPanels }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Sliders size={14} color="#38bdf8" /> {tr.settingShowHudPanels}
+                    </span>
+                    <span className={`toggle-pill ${settings.showHudPanels ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.showMinimap}
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showMinimap: !prev.showMinimap }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Compass size={14} color="#38bdf8" /> {tr.settingMinimap}
+                    </span>
+                    <span className={`toggle-pill ${settings.showMinimap ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.showPerfOverlay}
+                    onClick={() =>
+                      setSettings((prev) => ({ ...prev, showPerfOverlay: !prev.showPerfOverlay }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Gauge size={14} color="#38bdf8" /> {tr.settingPerfOverlay}
+                    </span>
+                    <span className={`toggle-pill ${settings.showPerfOverlay ? 'on' : ''}`} />
+                  </button>
+
+                  <SliderSetting
+                    id="set-hud-font-scale"
+                    label={tr.settingHudFontScale}
+                    value={settings.hudFontScale}
+                    min={0.85}
+                    max={1.25}
+                    step={0.05}
+                    display={`${Math.round(settings.hudFontScale * 100)}%`}
+                    onChange={(value) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        hudFontScale: Math.round(value * 100) / 100,
+                      }))
+                    }
+                  />
+
+                  <SliderSetting
+                    id="set-glass-opacity"
+                    label={tr.settingGlassOpacity}
+                    value={settings.glassOpacity}
+                    min={30}
+                    max={100}
+                    step={5}
+                    display={`${settings.glassOpacity}%`}
+                    onChange={(value) => setSettings((prev) => ({ ...prev, glassOpacity: value }))}
+                  />
+                </>
+              )}
+
+              {generalGroup === 'effects' && (
+                <>
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Zap size={14} color="#f59e0b" /> {tr.settingBeamStyle}
+                    </span>
+                    <div className="segmented-group" role="group" aria-label={tr.settingBeamStyle}>
+                      {(
+                        [
+                          ['laser', tr.beamLaser],
+                          ['neon', tr.beamNeon],
+                          ['off', tr.beamOff],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={`seg-btn ${settings.beamStyle === value ? 'active' : ''}`}
+                          aria-pressed={settings.beamStyle === value}
+                          style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                          onClick={() => setSettings((prev) => ({ ...prev, beamStyle: value }))}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.celebrationEnabled}
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        celebrationEnabled: !prev.celebrationEnabled,
+                      }))
+                    }
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <PartyPopper size={14} color="#f472b6" /> {tr.settingCelebration}
+                    </span>
+                    <span
+                      className={`toggle-pill ${settings.celebrationEnabled ? 'on' : ''}`}
+                    />
+                  </button>
+                </>
+              )}
             </div>
           </>
         )}
@@ -510,8 +867,10 @@ export function SettingsModal({
         {settingsTab === 'audio' && (
           <>
             <div className="audio-card">
-              <div
+              <button
+                type="button"
                 className="audio-card-head"
+                aria-pressed={settings.soundEnabled}
                 onClick={() =>
                   setSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
                 }
@@ -525,7 +884,7 @@ export function SettingsModal({
                   {tr.settingSoundMaster}
                 </span>
                 <span className={`toggle-pill ${settings.soundEnabled ? 'on' : ''}`} />
-              </div>
+              </button>
               <div className="volume-row">
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                   {tr.settingMasterVolume}
@@ -583,8 +942,10 @@ export function SettingsModal({
               const vol = settings[ch.volKey];
               return (
                 <div className="audio-card" key={ch.enabledKey}>
-                  <div
+                  <button
+                    type="button"
                     className="audio-card-head"
+                    aria-pressed={isOn}
                     onClick={() =>
                       setSettings((prev) => ({ ...prev, [ch.enabledKey]: !prev[ch.enabledKey] }))
                     }
@@ -593,7 +954,7 @@ export function SettingsModal({
                       {ch.icon} {ch.label}
                     </span>
                     <span className={`toggle-pill ${isOn ? 'on' : ''}`} />
-                  </div>
+                  </button>
                   <div className="volume-row">
                     <input
                       type="range"
@@ -752,6 +1113,45 @@ export function SettingsModal({
 
         {settingsTab === 'system' && (
           <>
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.desktopNotifications}
+                    onClick={async () => {
+                      const next = !settings.desktopNotifications;
+                      if (next) {
+                        const ok = await ensureNotificationPermission();
+                        if (!ok) {
+                          onToast('OS notification permission denied');
+                          return;
+                        }
+                      }
+                      setSettings((prev) => ({ ...prev, desktopNotifications: next }));
+                    }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <BellRing size={14} color="#f59e0b" /> {tr.settingNotifications}
+                    </span>
+                    <span className={`toggle-pill ${settings.desktopNotifications ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="setting-row"
+                    aria-pressed={settings.fullscreen}
+                    onClick={onToggleFullscreen}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {settings.fullscreen ? (
+                        <Minimize2 size={14} color="#38bdf8" />
+                      ) : (
+                        <Maximize2 size={14} color="#38bdf8" />
+                      )}{' '}
+                      {tr.settingFullscreen}
+                    </span>
+                    <span className={`toggle-pill ${settings.fullscreen ? 'on' : ''}`} />
+                  </button>
+
             {!desktopRuntime && (
               <div
                 className="setting-row"
@@ -793,6 +1193,7 @@ export function SettingsModal({
                   type="password"
                   className="search-box mono"
                   value={bridgeTokenInput}
+                  aria-label={tr.bridgeTokenLabel}
                   placeholder="Bridge Access Token / PIN (optional)"
                   onChange={(e) => onChangeBridgeTokenInput(e.target.value)}
                 />
@@ -832,6 +1233,7 @@ export function SettingsModal({
                       className="search-box mono"
                       style={{ flex: 1, minWidth: 0 }}
                       value={desktopBridgeToken}
+                      aria-label={tr.bridgeTokenLabel}
                       placeholder="Leave empty for open Tailscale access"
                       onChange={(e) => onChangeDesktopBridgeToken(e.target.value)}
                     />
