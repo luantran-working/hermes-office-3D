@@ -47,7 +47,13 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
 
 export function unlockAudioContext(): void {
   try {
-    getAudioContext();
+    const ctx = getAudioContext();
+    if (ctx && ctx.state !== 'running') {
+      void ctx
+        .resume()
+        .then(() => flushPendingRetry(ctx))
+        .catch(() => {});
+    }
   } catch {
     // Ignore browser autoplay restrictions until next interaction
   }
@@ -67,6 +73,35 @@ export function computeChannelVolume(
 // channel volume is actually audible without clipping when notes overlap.
 const SFX_BOOST = 3.2;
 let outputBus: GainNode | null = null;
+
+// A sound requested while the AudioContext is still suspended (WebView2
+// autoplay gate) is retried once resume() lands, instead of being dropped
+// silently — otherwise the app goes mute with no visible reason.
+let pendingRetry: (() => void) | null = null;
+
+function flushPendingRetry(ctx: AudioContext): void {
+  if (ctx.state !== 'running') return;
+  const play = pendingRetry;
+  pendingRetry = null;
+  if (!play) return;
+  try {
+    play();
+  } catch {
+    // Ignore a single failed replay
+  }
+}
+
+function isRunning(ctx: AudioContext, retry: () => void): boolean {
+  if (ctx.state === 'running') return true;
+  // Only the freshest request is worth replaying — a burst of stale typing
+  // clicks fired minutes apart must not all land at once on unlock.
+  pendingRetry = retry;
+  void ctx
+    .resume()
+    .then(() => flushPendingRetry(ctx))
+    .catch(() => {});
+  return false;
+}
 
 function getOutputBus(ctx: AudioContext): AudioNode {
   if (outputBus) return outputBus;
@@ -90,13 +125,16 @@ function getOutputBus(ctx: AudioContext): AudioNode {
  */
 export function playTypingBurst(volume: number, keystrokes = 1): void {
   if (volume <= 0.005) return;
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!isRunning(ctx, () => playTypingBurst(volume, keystrokes))) return;
+
   const nowMs = performance.now();
   if (nowMs - lastTypingAt < 55) return;
   lastTypingAt = nowMs;
 
   try {
-    const ctx = getAudioContext();
-    if (!ctx || ctx.state !== 'running') return;
     const out = getOutputBus(ctx);
 
     const count = Math.max(1, Math.min(4, keystrokes));
@@ -149,13 +187,16 @@ export function playTypingBurst(volume: number, keystrokes = 1): void {
  */
 export function playDataTransmission(volume: number): void {
   if (volume <= 0.005) return;
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!isRunning(ctx, () => playDataTransmission(volume))) return;
+
   const nowMs = performance.now();
   if (nowMs - lastDataFlowAt < 650) return;
   lastDataFlowAt = nowMs;
 
   try {
-    const ctx = getAudioContext();
-    if (!ctx || ctx.state !== 'running') return;
     const out = getOutputBus(ctx);
 
     const now = ctx.currentTime;
@@ -189,9 +230,10 @@ export function playNotificationChime(
   volume = 0.7
 ): void {
   if (volume <= 0.005) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!isRunning(ctx, () => playNotificationChime(kind, volume))) return;
   try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
     const out = getOutputBus(ctx);
 
     const now = ctx.currentTime;
@@ -285,9 +327,10 @@ export function playNotificationChime(
 
 export function playCelebrationFanfare(volume = 0.7): void {
   if (volume <= 0.005) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!isRunning(ctx, () => playCelebrationFanfare(volume))) return;
   try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
     const out = getOutputBus(ctx);
     const now = ctx.currentTime;
     // Rising major-arpeggio fanfare (C5 E5 G5 C6) + shimmer octave
@@ -334,9 +377,10 @@ export function playInteractionSfx(
   volume = 0.65
 ): void {
   if (volume <= 0.005) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (!isRunning(ctx, () => playInteractionSfx(kind, volume))) return;
   try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
     const now = ctx.currentTime;
 
     if (kind === 'click') {
@@ -439,9 +483,9 @@ export function playInteractionSfx(
 
 function playGardenBirdChirp(volume: number): void {
   if (volume <= 0.01) return;
+  const ctx = getAudioContext();
+  if (!ctx || !isRunning(ctx, () => playGardenBirdChirp(volume))) return;
   try {
-    const ctx = getAudioContext();
-    if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const chirps = Math.random() > 0.45 ? [0, 0.14] : [0];
     chirps.forEach((offset) => {
