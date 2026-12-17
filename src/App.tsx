@@ -419,6 +419,9 @@ export function App() {
             autoRotate={settings.autoRotate}
             hideIdle={settings.hideIdle}
             cameraPreset={cameraPreset}
+            cameraMode={settings.cameraMode}
+            maxDesks={settings.maxDesks}
+            showHudPanels={settings.showHudPanels}
             cameraRotateSpeed={settings.cameraRotateSpeed}
             cameraFocusSpeed={settings.cameraFocusSpeed}
             zoomSensitivity={settings.zoomSensitivity}

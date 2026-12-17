@@ -47,6 +47,7 @@ describe('settingsStorage', () => {
       voiceRate: 1.25,
       maxDesks: 20,
       cameraPreset: 'core',
+      cameraMode: '2d',
       cameraRotateSpeed: 1.5,
       zoomSensitivity: 0.6,
       pitchLimit: 65,
@@ -56,6 +57,15 @@ describe('settingsStorage', () => {
     };
     saveLabSettings(custom);
     expect(loadLabSettings()).toEqual(custom);
+  });
+
+  it('keeps a valid camera mode and rejects unknown ones', () => {
+    installStorage({ [NEW_KEY]: JSON.stringify({ cameraMode: '2d' }) });
+    expect(loadLabSettings().cameraMode).toBe('2d');
+
+    installStorage({ [NEW_KEY]: JSON.stringify({ cameraMode: 'isometric' }) });
+    expect(loadLabSettings().cameraMode).toBe('3d');
+    expect(DEFAULT_LAB_SETTINGS.cameraMode).toBe('3d');
   });
 
   it('clamps numeric values into their allowed range', () => {

@@ -41,6 +41,10 @@ export interface Translations {
   settingVoiceSound: string;
   settingAmbientSound: string;
   settingCelebration: string;
+  settingCameraMode: string;
+  cameraMode3d: string;
+  cameraMode2d: string;
+  cameraMode2dHint: string;
   settingFollowCam: string;
   settingAutoFocus: string;
   autoFocusOff: string;
@@ -345,6 +349,11 @@ const EN: Translations = {
   settingVoiceSound: 'Employee Voice (TTS)',
   settingAmbientSound: 'Gateway Core Ambience',
   settingCelebration: 'Celebration FX on Task Done / Cron (🎉)',
+  settingCameraMode: 'Camera Mode',
+  cameraMode3d: '3D Free',
+  cameraMode2d: '2D Fixed',
+  cameraMode2dHint:
+    'Fixed top-down orthographic view — fits portrait / vertical monitors, no orbit or zoom.',
   settingFollowCam: 'Follow-Cam on Focus',
   settingAutoFocus: 'Auto-Focus on Activity',
   autoFocusOff: 'Off',
@@ -641,6 +650,11 @@ const VI: Translations = {
   settingVoiceSound: 'Giọng nói nhân viên',
   settingAmbientSound: 'Âm nền Ngày / Đêm',
   settingCelebration: 'Hiệu ứng ăn mừng khi xong việc / cron (🎉)',
+  settingCameraMode: 'Chế độ camera',
+  cameraMode3d: '3D tự do',
+  cameraMode2d: '2D cố định',
+  cameraMode2dHint:
+    'Góc nhìn thẳng từ trên xuống, cố định — hợp màn hình dọc, không xoay/zoom.',
   settingFollowCam: 'Camera đi theo nhân viên',
   settingAutoFocus: 'Tự focus khi có việc',
   autoFocusOff: 'Tắt',

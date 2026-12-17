@@ -11,6 +11,8 @@ import {
   cameraTransitionStep,
   detailBudget,
   hudStyleVars,
+  lab2DMaxZ,
+  orthographic2DFrustum,
   shouldShowBubble,
 } from './cameraSettings';
 import { DEFAULT_LAB_SETTINGS } from './settingsStorage';
@@ -170,5 +172,81 @@ describe('shouldShowBubble (bubbleDensity)', () => {
   it('treats an unknown density as medium', () => {
     expect(shouldShowBubble(undefined, working)).toBe(true);
     expect(shouldShowBubble('nope', idleQuiet)).toBe(false);
+  });
+});
+
+describe('orthographic2DFrustum (fixed 2D camera)', () => {
+  it('fits the lab width on a portrait viewport instead of cropping it', () => {
+    const f = orthographic2DFrustum(720, 1280, 12);
+    const aspect = 720 / 1280;
+    expect(f.right - f.left).toBeCloseTo(20.4, 5);
+    expect(f.left).toBeCloseTo(-10.2, 5);
+    expect(f.right).toBeCloseTo(10.2, 5);
+    expect((f.top - f.bottom) / (f.right - f.left)).toBeCloseTo(1 / aspect, 5);
+    // Vertical coverage is larger than the lab depth → everything fits.
+    expect(f.top).toBeGreaterThan(8.2 - f.centerZ);
+    expect(-f.bottom).toBeGreaterThan(f.centerZ + 7.6);
+  });
+
+  it('fits the lab depth on a landscape viewport', () => {
+    const f = orthographic2DFrustum(1600, 900, 12);
+    expect(f.top - f.bottom).toBeCloseTo(8.2 + 7.6, 5);
+    expect(f.halfWidth).toBeGreaterThanOrEqual(10.2);
+    expect((f.right - f.left) / (f.top - f.bottom)).toBeCloseTo(1600 / 900, 5);
+  });
+
+  it('extends the depth for 20 workstations', () => {
+    expect(lab2DMaxZ(20)).toBeGreaterThan(lab2DMaxZ(12));
+    const small = orthographic2DFrustum(1600, 900, 12);
+    const big = orthographic2DFrustum(1600, 900, 20);
+    expect(big.top - big.bottom).toBeGreaterThan(small.top - small.bottom);
+    expect(big.centerZ).toBeGreaterThan(small.centerZ);
+    // The extra rows (z up to 12.3 + desk) stay inside the frustum.
+    expect(big.centerZ + big.halfHeight).toBeGreaterThan(12.3);
+  });
+
+  it('falls back to an aspect of 1 for invalid viewport sizes', () => {
+    const f = orthographic2DFrustum(0, 0, 12);
+    expect(f.halfWidth).toBeCloseTo(f.halfHeight, 5);
+    expect(f.halfHeight).toBeGreaterThanOrEqual((8.2 + 7.6) / 2);
+  });
+
+  it('maps the lab into the safe rect (not behind the HUD panels)', () => {
+    // 1280x720 desktop: side rails leave ~470px of free width between them.
+    const safe = { left: 335, top: 50, width: 470, height: 620 };
+    const f = orthographic2DFrustum(1280, 720, 12, safe);
+    const projectX = (worldX: number) => ((worldX - f.cameraX) / f.halfWidth + 1) * 640;
+    const projectY = (worldZ: number) => (1 - (f.cameraZ - worldZ) / f.halfHeight) * 360;
+    const minX = -10.2;
+    const maxX = 10.2;
+    const minZ = -7.6;
+    const maxZ = 8.2;
+    // The world bounds touch the safe rect edges on the limiting axis (width).
+    expect(projectX(minX)).toBeCloseTo(safe.left, 4);
+    expect(projectX(maxX)).toBeCloseTo(safe.left + safe.width, 4);
+    // And stay vertically inside the safe rect too.
+    expect(projectY(minZ)).toBeGreaterThanOrEqual(safe.top);
+    expect(projectY(maxZ)).toBeLessThanOrEqual(safe.top + safe.height);
+    // The lab centre lands on the safe-rect centre.
+    expect(projectX(f.centerX)).toBeCloseTo(safe.left + safe.width / 2, 4);
+    expect(projectY(f.centerZ)).toBeCloseTo(safe.top + safe.height / 2, 4);
+    expect(f.pxPerWorld).toBeCloseTo(safe.width / 20.4, 4);
+  });
+
+  it('widens the depth for extra desks beyond the preset and recentres', () => {
+    const base = orthographic2DFrustum(1600, 900, 12);
+    const extra = orthographic2DFrustum(1600, 900, 12, undefined, 14.1);
+    expect(extra.top - extra.bottom).toBeGreaterThan(base.top - base.bottom);
+    expect(extra.centerZ).toBeGreaterThan(base.centerZ);
+    // Row 5 desks (z = 12.3, +1.8 desk depth = 14.1) stay inside.
+    expect(lab2DMaxZ(12, 14.1)).toBeCloseTo(14.1, 5);
+    expect(extra.centerZ + extra.halfHeight).toBeGreaterThanOrEqual(14.1);
+    expect(extra.centerZ - extra.halfHeight).toBeLessThanOrEqual(-7.6);
+  });
+
+  it('ignores a degenerate safe rect and falls back to the full viewport', () => {
+    const full = orthographic2DFrustum(1280, 720, 12);
+    const degenerate = orthographic2DFrustum(1280, 720, 12, { left: 10, top: 10, width: 0, height: 0 });
+    expect(degenerate).toEqual(full);
   });
 });

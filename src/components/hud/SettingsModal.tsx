@@ -11,6 +11,7 @@ import {
   Activity,
   Bell,
   BellRing,
+  Camera,
   Clock,
   CloudRain,
   Compass,
@@ -48,6 +49,7 @@ import {
   DEFAULT_LAB_SETTINGS,
   AutoFocusAgentSetting,
   BubbleDensitySetting,
+  CameraModeSetting,
   DetailLevelSetting,
   GraphicsQualitySetting,
   LabSettings,
@@ -471,6 +473,49 @@ export function SettingsModal({
 
               {generalGroup === 'camera' && (
                 <>
+                  <div className="setting-row" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Camera size={14} color="#f59e0b" /> {tr.settingCameraMode}
+                    </span>
+                    <div
+                      className="segmented-group"
+                      role="group"
+                      aria-label={tr.settingCameraMode}
+                    >
+                      {(
+                        [
+                          ['3d', tr.cameraMode3d],
+                          ['2d', tr.cameraMode2d],
+                        ] as [CameraModeSetting, string][]
+                      ).map(([modeKey, modeLabel]) => (
+                        <button
+                          key={modeKey}
+                          type="button"
+                          className={`seg-btn ${settings.cameraMode === modeKey ? 'active' : ''}`}
+                          aria-pressed={settings.cameraMode === modeKey}
+                          style={{ padding: '3px 8px', fontSize: '10.5px' }}
+                          onClick={() =>
+                            setSettings((prev) => ({ ...prev, cameraMode: modeKey }))
+                          }
+                        >
+                          {modeLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {settings.cameraMode === '2d' && (
+                    <p
+                      style={{
+                        margin: '-2px 0 2px',
+                        fontSize: '11px',
+                        lineHeight: 1.4,
+                        color: 'var(--text-muted, #94a3b8)',
+                      }}
+                    >
+                      {tr.cameraMode2dHint}
+                    </p>
+                  )}
+
                   <button
                     type="button"
                     className="setting-row"

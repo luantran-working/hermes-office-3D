@@ -20,9 +20,14 @@ import {
   cameraControlProps,
   cameraTransitionStep,
   detailBudget,
+  orthographic2DFrustum,
   type CameraControlProps,
 } from '../../utils/cameraSettings';
-import type { BubbleDensitySetting, DetailLevelSetting } from '../../utils/settingsStorage';
+import type {
+  BubbleDensitySetting,
+  CameraModeSetting,
+  DetailLevelSetting,
+} from '../../utils/settingsStorage';
 import { LabEnvironment } from './LabEnvironment';
 import { CelebrationFx, CelebrationTrigger } from './CelebrationFx';
 import { LabPets } from './LabPets';
@@ -60,6 +65,10 @@ interface LabSceneProps {
   autoRotate: boolean;
   hideIdle: boolean;
   cameraPreset: CameraPreset;
+  /** '3d' free orbit vs '2d' fixed orthographic top-down view. */
+  cameraMode?: CameraModeSetting;
+  maxDesks?: 8 | 12 | 20;
+  showHudPanels?: boolean;
   cameraRotateSpeed?: number;
   cameraFocusSpeed?: number;
   zoomSensitivity?: number;
@@ -131,8 +140,77 @@ function RendererStatsProbe() {
   return null;
 }
 
+/**
+ * Registers the screenshot hook with the *live* R3F camera. The old onCreated
+ * closure captured the initial perspective camera forever, so snapshots taken
+ * in fixed-2D mode would render the 3D camera instead of what is on screen.
+ */
+function CaptureBridge({
+  onRegisterCapture,
+}: {
+  onRegisterCapture?: (fn: () => Promise<Blob | null>) => void;
+}) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  const latest = useRef({ gl, scene, camera });
+  latest.current = { gl, scene, camera };
+  useEffect(() => {
+    onRegisterCapture?.(() => {
+      return new Promise<Blob | null>((resolve) => {
+        const current = latest.current;
+        // Re-render synchronously then capture: works without preserveDrawingBuffer
+        current.gl.render(current.scene, current.camera);
+        current.gl.domElement.toBlob((blob) => resolve(blob), 'image/png');
+      });
+    });
+  }, [onRegisterCapture]);
+  return null;
+}
+
+/**
+ * Free rectangle of the canvas not covered by the HUD (side rails on desktop,
+ * bottom sheet on compact/portrait layouts). Measured from the live DOM so the
+ * fixed-2D camera fits the lab into the visible middle instead of hiding desks
+ * behind the panels. Returns undefined when the HUD is hidden or too cramped.
+ */
+function measure2DSafeRect(
+  viewW: number,
+  viewH: number
+): { left: number; top: number; width: number; height: number } | undefined {
+  if (typeof document === 'undefined' || viewW <= 0 || viewH <= 0) return undefined;
+  const rectOf = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+  let left = 0;
+  let top = 0;
+  let right = viewW;
+  let bottom = viewH;
+  if (document.querySelector('.app-shell.compact')) {
+    const topBar = rectOf('.top-bar');
+    if (topBar && topBar.height > 0) top = Math.max(top, topBar.bottom + 4);
+    const sheet = rectOf('.mobile-sheet-tabs') ?? rectOf('.mobile-sheet-body');
+    if (sheet && sheet.height > 0) bottom = Math.min(bottom, sheet.top - 4);
+  } else {
+    const leftRail = rectOf('.left-rail');
+    const rightRail = rectOf('.right-rail');
+    const topBar = rectOf('.top-bar');
+    const bottomBar = rectOf('.bottom-bar');
+    if (leftRail && leftRail.width > 0) left = Math.max(left, leftRail.right + 6);
+    if (rightRail && rightRail.width > 0) right = Math.min(right, rightRail.left - 6);
+    if (topBar && topBar.height > 0) top = Math.max(top, topBar.bottom + 6);
+    if (bottomBar && bottomBar.height > 0) bottom = Math.min(bottom, bottomBar.top - 6);
+  }
+  const width = right - left;
+  const height = bottom - top;
+  if (width < 160 || height < 160) return undefined;
+  return { left, top, width, height };
+}
+
 function CameraRig({
   preset,
+  mode,
+  maxDesks,
+  showHudPanels,
+  contentMaxZ,
   selectedPlacement,
   selectedAgentId,
   followCam,
@@ -143,6 +221,11 @@ function CameraRig({
   onActivityChange,
 }: {
   preset: CameraPreset;
+  mode: CameraModeSetting;
+  maxDesks: 8 | 12 | 20;
+  showHudPanels: boolean;
+  /** Deepest desk currently placed in the scene (z + desk depth). */
+  contentMaxZ: number;
   selectedPlacement: DeskPlacement | null;
   selectedAgentId: string | null;
   followCam: boolean;
@@ -153,14 +236,113 @@ function CameraRig({
   focusSpeed: number;
   onActivityChange?: (active: boolean) => void;
 }) {
-  const { camera } = useThree();
+  const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  const set = useThree((s) => s.set);
+  const invalidate = useThree((s) => s.invalidate);
   const controlsRef = useRef<OrbitControlsImpl>(null);
+  const perspRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthoRef = useRef<THREE.OrthographicCamera | null>(null);
   const desiredPos = useRef(new THREE.Vector3(0, 9.6, 12.6));
   const desiredTarget = useRef(new THREE.Vector3(0, 0.8, 0.4));
   const lastTrackedAgentPos = useRef<THREE.Vector3 | null>(null);
   const transitioning = useRef(false);
+  const safeRectRef = useRef<{ left: number; top: number; width: number; height: number } | undefined>(
+    undefined
+  );
+  const fixed2DKeyRef = useRef('');
+
+  // Canvas's default camera is perspective; remember it so 2D ↔ 3D swaps restore it.
+  useEffect(() => {
+    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+      perspRef.current = camera as THREE.PerspectiveCamera;
+    }
+  }, [camera]);
+
+  // Fixed 2D view: orthographic top-down camera fitted to the free viewport area
+  // and desk count. The HUD can appear a few seconds after boot (snapshot load)
+  // or change with a settings toggle, so while in 2D mode the safe rect is
+  // re-measured on a light 300ms poll until it settles.
+  useEffect(() => {
+    if (mode !== '2d') return;
+    fixed2DKeyRef.current = '';
+
+    const applyFixed2D = () => {
+      const safe = showHudPanels ? measure2DSafeRect(size.width, size.height) : undefined;
+      const safeKey = safe
+        ? [safe.left, safe.top, safe.width, safe.height].map((n) => Math.round(n)).join(',')
+        : 'full';
+      const key = `${Math.round(size.width)}x${Math.round(size.height)}|${maxDesks}|${showHudPanels}|${Math.round(contentMaxZ * 4) / 4}|${safeKey}`;
+      if (key === fixed2DKeyRef.current) return;
+      fixed2DKeyRef.current = key;
+      safeRectRef.current = safe;
+      const frustum = orthographic2DFrustum(
+        size.width,
+        size.height,
+        maxDesks,
+        safe,
+        contentMaxZ
+      );
+      let cam = orthoRef.current;
+      if (!cam) {
+        cam = new THREE.OrthographicCamera(
+          frustum.left,
+          frustum.right,
+          frustum.top,
+          frustum.bottom,
+          0.1,
+          200
+        );
+        orthoRef.current = cam;
+      }
+      cam.left = frustum.left;
+      cam.right = frustum.right;
+      cam.top = frustum.top;
+      cam.bottom = frustum.bottom;
+      cam.near = 0.1;
+      cam.far = 200;
+      cam.position.set(frustum.cameraX, 60, frustum.cameraZ);
+      // World -Z = screen up: gateway core at the top, desks below.
+      cam.up.set(0, 0, -1);
+      cam.lookAt(frustum.cameraX, 0, frustum.cameraZ);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      transitioning.current = false;
+      onActivityChange?.(false);
+      if (camera !== cam) set({ camera: cam });
+      invalidate();
+    };
+
+    applyFixed2D();
+    const timer = window.setInterval(applyFixed2D, 300);
+    return () => {
+      window.clearInterval(timer);
+      fixed2DKeyRef.current = '';
+    };
+  }, [
+    mode,
+    size.width,
+    size.height,
+    maxDesks,
+    showHudPanels,
+    contentMaxZ,
+    camera,
+    set,
+    invalidate,
+    onActivityChange,
+  ]);
+
+  // Back to 3D: restore the original perspective camera for OrbitControls.
+  useEffect(() => {
+    if (mode === '3d' && perspRef.current && camera !== perspRef.current) {
+      set({ camera: perspRef.current });
+      invalidate();
+    }
+  }, [mode, camera, set, invalidate]);
 
   useEffect(() => {
+    // Fixed 2D camera ignores presets/auto-focus: the view never moves.
+    if (mode === '2d') return;
     lastTrackedAgentPos.current = null;
     if (preset === 'overview') {
       desiredPos.current.set(0, 9.6, 12.6);
@@ -193,10 +375,10 @@ function CameraRig({
     }
     transitioning.current = true;
     onActivityChange?.(true);
-  }, [preset, selectedPlacement, selectedAgentId, followCam, livePositionsRef, onActivityChange]);
+  }, [preset, mode, selectedPlacement, selectedAgentId, followCam, livePositionsRef, onActivityChange]);
 
   useFrame((_, delta) => {
-    if (!controlsRef.current) return;
+    if (mode === '2d' || !controlsRef.current) return;
 
     // Follow-Cam: smoothly track moving agent (e.g. walking to coffee bar / WC) without locking user orbit
     if (
@@ -247,7 +429,7 @@ function CameraRig({
   // Settings sliders reach the renderer instead of trusting prop plumbing.
   useEffect(() => {
     const w = window as unknown as {
-      __cameraDebug?: () => Record<string, number | boolean>;
+      __cameraDebug?: () => Record<string, number | boolean | string>;
     };
     w.__cameraDebug = () => {
       const controls = controlsRef.current;
@@ -256,8 +438,25 @@ function CameraRig({
       const dy = camera.position.y - target.y;
       const dz = camera.position.z - target.z;
       const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera
+        ? (camera as THREE.OrthographicCamera)
+        : null;
       return {
-        autoRotate,
+        mode,
+        projection: camera.type,
+        cameraX: camera.position.x,
+        cameraY: camera.position.y,
+        cameraZ: camera.position.z,
+        controls: Boolean(controls),
+        orthoLeft: ortho?.left ?? Number.NaN,
+        orthoRight: ortho?.right ?? Number.NaN,
+        orthoTop: ortho?.top ?? Number.NaN,
+        orthoBottom: ortho?.bottom ?? Number.NaN,
+        safeLeft: safeRectRef.current?.left ?? Number.NaN,
+        safeTop: safeRectRef.current?.top ?? Number.NaN,
+        safeWidth: safeRectRef.current?.width ?? Number.NaN,
+        safeHeight: safeRectRef.current?.height ?? Number.NaN,
+        autoRotate: mode === '3d' && autoRotate,
         autoRotateSpeed: controls?.autoRotateSpeed ?? Number.NaN,
         zoomSpeed: controls?.zoomSpeed ?? Number.NaN,
         focusSpeed,
@@ -270,7 +469,10 @@ function CameraRig({
     return () => {
       delete w.__cameraDebug;
     };
-  }, [autoRotate, focusSpeed, camera]);
+  }, [mode, autoRotate, focusSpeed, camera]);
+
+  // Fixed 2D mode: no controls at all — the camera never orbits, pans or zooms.
+  if (mode === '2d') return null;
 
   return (
     <OrbitControls
@@ -324,6 +526,9 @@ export const LabScene = memo(function LabScene({
   autoRotate,
   hideIdle,
   cameraPreset,
+  cameraMode = '3d',
+  maxDesks = 12,
+  showHudPanels = true,
   cameraRotateSpeed,
   cameraFocusSpeed,
   zoomSensitivity,
@@ -388,6 +593,17 @@ export const LabScene = memo(function LabScene({
     ? placements.get(selectedAgentId) ?? null
     : null;
 
+  // Deepest desk actually placed right now (rows 4-5 exist when more agents are
+  // live than the desk preset, e.g. 20 sessions on "12 desks"). The fixed 2D
+  // camera must frame them instead of cropping the bottom rows.
+  const contentMaxZ = useMemo(() => {
+    let maxZ = 0;
+    for (const placement of placements.values()) {
+      maxZ = Math.max(maxZ, placement.position[2] + 1.8);
+    }
+    return maxZ;
+  }, [placements]);
+
   const activeCount = useMemo(
     () =>
       snapshot.agents.filter(
@@ -418,23 +634,25 @@ export const LabScene = memo(function LabScene({
       frameloop="demand"
       gl={{ preserveDrawingBuffer: false, antialias: !lite }}
       camera={{ position: [0, 9.6, 12.6], fov: 44 }}
-      onCreated={({ gl, scene, camera }) => {
-        onRegisterCapture?.(() => {
-          return new Promise<Blob | null>((resolve) => {
-            // Re-render synchronously then capture: works without preserveDrawingBuffer
-            gl.render(scene, camera);
-            gl.domElement.toBlob((blob) => resolve(blob), 'image/png');
-          });
-        });
+      onCreated={() => {
         onSceneReady?.();
       }}
       onPointerMissed={() => onSelectAgent(null)}
     >
+      <CaptureBridge onRegisterCapture={onRegisterCapture} />
       <ShadowAutoUpdate activeCount={activeCount} />
       <FrameDriver lively={activeCount > 0 || interacting || autoRotate || celebration !== null || showDecor} />
       <RendererStatsProbe />
       <color attach="background" args={[bgColor]} />
-      <fog attach="fog" args={[bgColor, isDark ? 28 : 34, isDark ? 76 : 86]} />
+      {/* 2D top-down sits 60 units above the floor: push fog past the camera far plane. */}
+      <fog
+        attach="fog"
+        args={[
+          bgColor,
+          cameraMode === '2d' ? 200 : isDark ? 28 : 34,
+          cameraMode === '2d' ? 400 : isDark ? 76 : 86,
+        ]}
+      />
 
       <ambientLight
         intensity={isDark ? 0.45 : 0.92}
@@ -480,6 +698,10 @@ export const LabScene = memo(function LabScene({
 
       <CameraRig
         preset={cameraPreset}
+        mode={cameraMode}
+        maxDesks={maxDesks}
+        showHudPanels={showHudPanels}
+        contentMaxZ={contentMaxZ}
         selectedPlacement={selectedPlacement}
         selectedAgentId={selectedAgentId}
         followCam={followCam}

@@ -12,6 +12,8 @@ export type AutoFocusAgentSetting = 'off' | 'errors' | 'tasks';
 export type DetailLevelSetting = 'low' | 'medium' | 'high';
 /** How chatty the automatic 3D speech bubbles are. */
 export type BubbleDensitySetting = 'low' | 'medium' | 'high';
+/** Free-orbit 3D camera, or a fixed top-down orthographic 2D view (portrait-friendly). */
+export type CameraModeSetting = '3d' | '2d';
 
 export interface LabSettings {
   language: Language;
@@ -71,6 +73,8 @@ export interface LabSettings {
   celebrationEnabled: boolean;
   maxDesks: 8 | 12 | 20;
   cameraPreset: Exclude<CameraPreset, 'focus'>;
+  /** '3d' = free orbit perspective camera, '2d' = fixed top-down orthographic view. */
+  cameraMode: CameraModeSetting;
 }
 
 const STORAGE_KEY = 'hermes-office-3d:settings:v1';
@@ -126,6 +130,7 @@ export const DEFAULT_LAB_SETTINGS: LabSettings = {
   celebrationEnabled: true,
   maxDesks: 12,
   cameraPreset: 'overview',
+  cameraMode: '3d',
 };
 
 function clampNum(value: unknown, min: number, max: number, fallback: number, round = true): number {
@@ -323,6 +328,7 @@ export function loadLabSettings(): LabSettings {
         parsed.cameraPreset === 'cron'
           ? parsed.cameraPreset
           : 'overview',
+      cameraMode: parsed.cameraMode === '2d' ? '2d' : '3d',
     };
   } catch {
     return DEFAULT_LAB_SETTINGS;

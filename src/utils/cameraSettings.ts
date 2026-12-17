@@ -91,6 +91,122 @@ export function hudStyleVars(tuning: Partial<HudTuning>): HudStyleVars {
   };
 }
 
+/** World-space bounds of the lab for the fixed 2D top-down camera. */
+export const LAB_2D_MIN_X = -10.2;
+export const LAB_2D_MAX_X = 10.2;
+export const LAB_2D_MIN_Z = -7.6;
+/**
+ * Deepest lab bound: the maxDesks floor split (same as Minimap2D) widened by
+ * the actual placed desks — live snapshots can seat more agents than the desk
+ * preset, so rows 4-5 must stay inside the fixed 2D frame.
+ */
+export function lab2DMaxZ(maxDesks: number, contentMaxZ = 0): number {
+  return Math.max(maxDesks > 12 ? 14.2 : 8.2, contentMaxZ);
+}
+
+/** Unobstructed part of the canvas (CSS px from top-left), e.g. between HUD panels. */
+export interface SafeViewportRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface Ortho2DFrustum {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  /** World-space centre of the lab bounds. */
+  centerX: number;
+  centerZ: number;
+  /** Where the orthographic camera must sit in X/Z so the lab lands in the safe rect. */
+  cameraX: number;
+  cameraZ: number;
+  halfWidth: number;
+  halfHeight: number;
+  /** World-to-pixel scale actually used (useful for tests/debug). */
+  pxPerWorld: number;
+}
+
+/**
+ * Frustum for the fixed 2D (2D cố định) camera: an orthographic top-down view
+ * that always shows the whole lab floor. It fits both axes, so a portrait
+ * viewport fits the lab width and reveals more of the floor vertically instead
+ * of cropping the sides like the perspective overview does.
+ *
+ * When `safe` is passed (the part of the canvas not covered by HUD panels),
+ * the lab is scaled and shifted so it sits inside that free rectangle instead
+ * of disappearing behind the side rails / bottom sheet.
+ */
+export function orthographic2DFrustum(
+  viewportWidth: number,
+  viewportHeight: number,
+  maxDesks = 12,
+  safe?: SafeViewportRect,
+  contentMaxZ = 0
+): Ortho2DFrustum {
+  const minX = LAB_2D_MIN_X;
+  const maxX = LAB_2D_MAX_X;
+  const minZ = LAB_2D_MIN_Z;
+  const maxZ = lab2DMaxZ(maxDesks, contentMaxZ);
+  const worldW = maxX - minX;
+  const worldH = maxZ - minZ;
+  const centerX = (minX + maxX) / 2;
+  const centerZ = (minZ + maxZ) / 2;
+  const validViewport =
+    Number.isFinite(viewportWidth) &&
+    Number.isFinite(viewportHeight) &&
+    viewportWidth > 0 &&
+    viewportHeight > 0;
+  const vw = validViewport ? viewportWidth : 1;
+  const vh = validViewport ? viewportHeight : 1;
+
+  const safeValid =
+    safe &&
+    Number.isFinite(safe.left) &&
+    Number.isFinite(safe.top) &&
+    Number.isFinite(safe.width) &&
+    Number.isFinite(safe.height) &&
+    safe.width > 0 &&
+    safe.height > 0;
+  const sLeft = safeValid ? Math.max(0, safe!.left) : 0;
+  const sTop = safeValid ? Math.max(0, safe!.top) : 0;
+  const sRight = safeValid ? Math.min(vw, safe!.left + safe!.width) : vw;
+  const sBottom = safeValid ? Math.min(vh, safe!.top + safe!.height) : vh;
+  const safeW = sRight - sLeft > 1 ? sRight - sLeft : vw;
+  const safeH = sBottom - sTop > 1 ? sBottom - sTop : vh;
+  const safeCenterX = (sLeft + sRight) / 2;
+  const safeCenterY = (sTop + sBottom) / 2;
+
+  // pxPerWorld = size of one world unit in CSS px. Fit the whole lab in the
+  // safe rect on both axes.
+  const pxPerWorld = Math.min(safeW / worldW, safeH / worldH);
+  const halfWidth = vw / 2 / pxPerWorld;
+  const halfHeight = vh / 2 / pxPerWorld;
+
+  // The lab centre must project to the safe-rect centre in NDC.
+  const safeNdcX = (safeCenterX / vw) * 2 - 1;
+  const safeNdcY = 1 - (safeCenterY / vh) * 2;
+  const cameraX = centerX - safeNdcX * halfWidth;
+  // Screen up is world -Z, so +Z is screen down → cameraZ shifts the other way.
+  const cameraZ = centerZ + safeNdcY * halfHeight;
+
+  return {
+    left: -halfWidth,
+    right: halfWidth,
+    top: halfHeight,
+    bottom: -halfHeight,
+    centerX,
+    centerZ,
+    cameraX,
+    cameraZ,
+    halfWidth,
+    halfHeight,
+    pxPerWorld,
+  };
+}
+
 /** Shadow-map edge in px and the dpr ceiling the scene may use. */
 export interface DetailBudget {
   shadowMapSize: number;
