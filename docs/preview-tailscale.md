@@ -12,7 +12,7 @@ App desktop vì vậy mở một **telemetry bridge** HTTP nội bộ, còn fron
 ## 1. Chạy app desktop (bật bridge)
 
 ```bash
-cd D:/Freelance-Jobs/hermes-labs
+cd D:/Freelance-Jobs/HermesOffice3D
 npx tauri build --debug --no-bundle      # hoặc dùng bản release
 ./src-tauri/target/debug/hermes-office-3d.exe
 ```
